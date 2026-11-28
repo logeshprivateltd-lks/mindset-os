@@ -5,8 +5,9 @@
 # ==============================================================================
 set -e
 
-# Fast zstd SquashFS compression for rapid Live USB boot & decompression
-export MKSQUASHFS_OPTIONS="-comp zstd -Xcompression-level 6"
+# Use live-build's native SquashFS options; exporting `-comp zstd` in MKSQUASHFS_OPTIONS
+# collides with live-build's default `-comp xz` in Debian Trixie (`mksquashfs` rejects duplicate `-comp`).
+unset MKSQUASHFS_OPTIONS 2>/dev/null || true
 
 lb config noauto \
     --mode debian \
@@ -16,6 +17,8 @@ lb config noauto \
     --linux-packages linux-image \
     --binary-images iso-hybrid \
     --chroot-filesystem squashfs \
+    --chroot-squashfs-compression-type zstd \
+    --chroot-squashfs-compression-level 6 \
     --bootloaders "grub-efi,syslinux" \
     --debian-installer none \
     --image-name mindset-os-live \

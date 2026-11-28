@@ -255,15 +255,11 @@ impl DomainSuffixTrie {
                 continue;
             }
             let lower_label = raw_label.to_ascii_lowercase();
-            match node.children.get(&lower_label) {
-                Some(next) => {
-                    if let Some(cat) = next.terminal_category {
-                        return Some(cat);
-                    }
-                    node = next;
-                }
-                None => return None,
+            let next = node.children.get(&lower_label)?;
+            if let Some(cat) = next.terminal_category {
+                return Some(cat);
             }
+            node = next;
         }
         None
     }

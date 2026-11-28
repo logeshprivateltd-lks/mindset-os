@@ -5,7 +5,7 @@
 # ==============================================================================
 set -euo pipefail
 
-export MKSQUASHFS_OPTIONS="${MKSQUASHFS_OPTIONS:--comp zstd -Xcompression-level 6}"
+unset MKSQUASHFS_OPTIONS 2>/dev/null || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"

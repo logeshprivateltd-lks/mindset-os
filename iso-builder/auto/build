@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
 
-export MKSQUASHFS_OPTIONS="${MKSQUASHFS_OPTIONS:--comp zstd -Xcompression-level 6}"
+unset MKSQUASHFS_OPTIONS 2>/dev/null || true
 
 lb build noauto "${@}"
