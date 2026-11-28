@@ -7,6 +7,7 @@ pub mod lifecycle;
 pub mod power;
 pub mod registry;
 pub mod scheduler;
+pub mod vm;
 
 #[allow(unused_imports)]
 pub use event_bus::{EventBus, HardwareCapabilities, KernelEvent, MAX_EVENT_HISTORY};

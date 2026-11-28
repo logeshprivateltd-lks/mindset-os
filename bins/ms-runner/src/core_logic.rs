@@ -29,14 +29,17 @@ pub struct RunnerConfig {
     pub app_mode: RunnerAppMode,
     pub initial_url: String,
     pub socket_path: PathBuf,
+    pub disable_gpu: bool,
 }
 
 impl RunnerConfig {
-    /// Parses `--app google|youtube`, `--url <url>`, `--socket <sock>`, and positional `xdg-open` URLs.
+    /// Parses `--app google|youtube`, `--url <url>`, `--socket <sock>`, `--disable-gpu`,
+    /// `--disable-gpu-compositing`, and positional `xdg-open` URLs.
     pub fn from_args(args: &[String]) -> Self {
         let mut app_mode: Option<RunnerAppMode> = None;
         let mut explicit_url: Option<String> = None;
         let mut socket_path = PathBuf::from(FOCUS_GUARD_SOCKET_PATH);
+        let mut disable_gpu = false;
 
         let mut i = 1;
         while i < args.len() {
@@ -60,6 +63,10 @@ impl RunnerConfig {
                 "--socket" if i + 1 < args.len() => {
                     socket_path = PathBuf::from(&args[i + 1]);
                     i += 2;
+                }
+                "--disable-gpu" | "--disable-gpu-compositing" => {
+                    disable_gpu = true;
+                    i += 1;
                 }
                 arg if !arg.starts_with('-') && explicit_url.is_none() => {
                     explicit_url = Some(arg.to_string());
@@ -89,6 +96,7 @@ impl RunnerConfig {
             app_mode: resolved_mode,
             initial_url,
             socket_path,
+            disable_gpu,
         }
     }
 
@@ -418,6 +426,17 @@ mod tests {
         ];
         let cfg3 = RunnerConfig::from_args(&xdg_doc);
         assert_eq!(cfg3.app_mode, RunnerAppMode::Google);
+        assert!(!cfg3.disable_gpu);
+
+        let vm_args = vec![
+            "ms-runner".to_string(),
+            "--app".to_string(),
+            "google".to_string(),
+            "--disable-gpu".to_string(),
+            "--disable-gpu-compositing".to_string(),
+        ];
+        let cfg4 = RunnerConfig::from_args(&vm_args);
+        assert!(cfg4.disable_gpu);
     }
 
     #[test]

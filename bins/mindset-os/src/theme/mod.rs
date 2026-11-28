@@ -51,7 +51,11 @@ pub struct ThemePalette {
 
 impl ThemePalette {
     pub fn for_mode(mode: ThemeMode) -> Self {
-        match mode {
+        Self::for_mode_with_low_vram(mode, crate::is_low_vram_or_vm_mode())
+    }
+
+    pub fn for_mode_with_low_vram(mode: ThemeMode, low_vram: bool) -> Self {
+        let mut palette = match mode {
             ThemeMode::AlpineGlass => Self {
                 mode,
                 background: Color::from_rgb(0.72, 0.84, 0.96),
@@ -122,7 +126,51 @@ impl ThemePalette {
                 success: Color::from_rgb(0.20, 0.84, 0.54),
                 warning: Color::from_rgb(0.98, 0.74, 0.24),
             },
+        };
+
+        palette.background.a = 1.0;
+        if low_vram {
+            palette.glass_surface.a = palette.glass_surface.a.clamp(0.90, 0.95);
+            palette.glass_surface_elevated.a = palette.glass_surface_elevated.a.clamp(0.94, 0.95);
+            palette.glass_border.a = palette.glass_border.a.min(0.24);
         }
+        palette
+    }
+}
+
+/// Builds root desktop `window::Settings` with `transparent: false` and `blur: false`
+/// so Linux/X11 and Wayland compositors never blend against an uncleared white buffer.
+pub fn desktop_window_settings(
+    size: iced::Size,
+    maximized: bool,
+    fullscreen: bool,
+) -> iced::window::Settings {
+    iced::window::Settings {
+        decorations: false, // Pure OS desktop shell: zero host OS titlebar
+        size,
+        maximized,
+        fullscreen,
+        resizable: true,
+        transparent: false,
+        blur: false,
+        #[cfg(target_os = "linux")]
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: "mindset-shell".to_string(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Returns a fully opaque (`a = 1.0`) root `iced::theme::Style` for `Application::style`.
+pub fn application_style(mode: ThemeMode) -> iced::theme::Style {
+    let palette = ThemePalette::for_mode(mode);
+    iced::theme::Style {
+        background_color: Color {
+            a: 1.0,
+            ..palette.background
+        },
+        text_color: palette.text_primary,
     }
 }
 
@@ -203,30 +251,62 @@ pub fn px_space(w: f32, h: f32) -> Space {
 /// Frosted glass chrome style (floating OS bars, notch, control center, dock, popovers)
 /// with a 24–32% adaptive tint layer blended over an elevated frost scrim and specular border.
 pub fn frosted_glass_style(palette: ThemePalette, radius: f32, elevated: bool) -> container::Style {
+    frosted_glass_style_with_low_vram(palette, radius, elevated, crate::is_low_vram_or_vm_mode())
+}
+
+/// Deterministic variant of [`frosted_glass_style`] that flattens layered translucency and
+/// bright white border/glow alphas when `low_vram` (VM/software rendering) is active.
+pub fn frosted_glass_style_with_low_vram(
+    palette: ThemePalette,
+    radius: f32,
+    elevated: bool,
+    low_vram: bool,
+) -> container::Style {
     let scrim = if elevated {
         palette.glass_surface_elevated
     } else {
         palette.glass_surface
     };
     let tint = adaptive_frost_tint(palette);
-    let top_left_tint = blend_frost_tint(
+    let mut top_left_tint = blend_frost_tint(
         Color {
             a: if elevated { 0.32 } else { 0.28 },
             ..tint
         },
         scrim,
     );
-    let bottom_right_tint = blend_frost_tint(Color { a: 0.24, ..tint }, scrim);
+    let mut bottom_right_tint = blend_frost_tint(Color { a: 0.24, ..tint }, scrim);
+
+    if low_vram {
+        top_left_tint = composite_over(top_left_tint, palette.background);
+        bottom_right_tint = composite_over(bottom_right_tint, palette.background);
+    }
 
     let gradient = Linear::new(Degrees(135.0))
         .add_stop(0.0, top_left_tint)
         .add_stop(1.0, bottom_right_tint);
 
-    let border_color = match (palette.mode, elevated) {
-        (ThemeMode::AlpineGlass, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.65),
-        (ThemeMode::AlpineGlass, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.50),
-        (_, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.26),
-        (_, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.18),
+    let border_color = if low_vram {
+        match palette.mode {
+            ThemeMode::AlpineGlass => Color::from_rgba(0.10, 0.18, 0.30, 0.24),
+            _ => Color::from_rgba(1.0, 1.0, 1.0, if elevated { 0.16 } else { 0.12 }),
+        }
+    } else {
+        match (palette.mode, elevated) {
+            (ThemeMode::AlpineGlass, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.65),
+            (ThemeMode::AlpineGlass, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.50),
+            (_, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.26),
+            (_, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.18),
+        }
+    };
+
+    let (shadow_alpha, blur_radius) = if low_vram {
+        (if elevated { 0.20 } else { 0.14 }, 10.0)
+    } else {
+        (
+            if elevated { 0.28 } else { 0.20 },
+            if elevated { 28.0 } else { 18.0 },
+        )
     };
 
     container::Style {
@@ -238,9 +318,9 @@ pub fn frosted_glass_style(palette: ThemePalette, radius: f32, elevated: bool) -
             radius: Radius::from(radius),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.02, 0.06, 0.16, if elevated { 0.28 } else { 0.20 }),
+            color: Color::from_rgba(0.02, 0.06, 0.16, shadow_alpha),
             offset: Vector::new(0.0, if elevated { 10.0 } else { 6.0 }),
-            blur_radius: if elevated { 28.0 } else { 18.0 },
+            blur_radius,
         },
         ..Default::default()
     }
@@ -253,33 +333,76 @@ pub fn frosted_glass_container<'a, M: 'a>(
     elevated: bool,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
+    frosted_glass_container_with_low_vram(
+        palette,
+        radius,
+        elevated,
+        content,
+        crate::is_low_vram_or_vm_mode(),
+    )
+}
+
+/// Deterministic variant of [`frosted_glass_container`] that disables the underlying white
+/// specular backdrop slab when `low_vram` is active so layered cards never wash out.
+pub fn frosted_glass_container_with_low_vram<'a, M: 'a>(
+    palette: ThemePalette,
+    radius: f32,
+    elevated: bool,
+    content: impl Into<Element<'a, M>>,
+    low_vram: bool,
+) -> Element<'a, M> {
     let rim_color = match palette.mode {
         ThemeMode::AlpineGlass => Color::from_rgba(1.0, 1.0, 1.0, 0.78),
         _ => Color::from_rgba(1.0, 1.0, 1.0, 0.28),
     };
-    let inner_radius = (radius - 1.0).max(4.0);
+    let inner_radius = if low_vram {
+        radius
+    } else {
+        (radius - 1.0).max(4.0)
+    };
     let inner = container(content)
-        .style(move |_| frosted_glass_style(palette, inner_radius, elevated))
+        .style(move |_| {
+            frosted_glass_style_with_low_vram(palette, inner_radius, elevated, low_vram)
+        })
         .clip(true);
 
-    container(inner)
-        .padding(Padding {
+    let outer_padding = if low_vram {
+        Padding::ZERO
+    } else {
+        Padding {
             top: 1.0,
             left: 1.0,
             bottom: 0.0,
             right: 0.0,
-        })
+        }
+    };
+    let outer_bg = if low_vram {
+        None
+    } else {
+        Some(Background::Color(rim_color))
+    };
+    let (shadow_alpha, blur_radius) = if low_vram {
+        (if elevated { 0.20 } else { 0.14 }, 10.0)
+    } else {
+        (
+            if elevated { 0.28 } else { 0.18 },
+            if elevated { 26.0 } else { 16.0 },
+        )
+    };
+
+    container(inner)
+        .padding(outer_padding)
         .style(move |_| container::Style {
-            background: Some(Background::Color(rim_color)),
+            background: outer_bg,
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
                 radius: Radius::from(radius),
             },
             shadow: Shadow {
-                color: Color::from_rgba(0.02, 0.06, 0.16, if elevated { 0.28 } else { 0.18 }),
+                color: Color::from_rgba(0.02, 0.06, 0.16, shadow_alpha),
                 offset: Vector::new(0.0, if elevated { 10.0 } else { 5.0 }),
-                blur_radius: if elevated { 26.0 } else { 16.0 },
+                blur_radius,
             },
             ..Default::default()
         })

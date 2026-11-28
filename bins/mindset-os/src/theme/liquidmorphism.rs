@@ -188,12 +188,31 @@ impl LiquidPalette {
 
     /// Select appropriate palette based on active theme mode
     pub fn for_theme(mode: ThemeMode) -> Self {
-        match mode {
+        Self::for_theme_with_low_vram(mode, crate::is_low_vram_or_vm_mode())
+    }
+
+    /// Select palette and clamp translucent surface/specular alphas when VM or low-VRAM mode
+    /// is active so layered cards never accumulate into a white glow washout.
+    pub fn for_theme_with_low_vram(mode: ThemeMode, low_vram: bool) -> Self {
+        let mut p = match mode {
             ThemeMode::AlpineGlass => Self::alpine_liquid(),
             ThemeMode::DarkSpace => Self::dark_obsidian(),
             ThemeMode::VioletNebula => Self::violet_fluid(),
             ThemeMode::SolarAmber => Self::solar_amber(),
+        };
+        if low_vram {
+            p.surface_base.a = 1.0;
+            p.surface_elevated.a = 1.0;
+            p.fresnel_sheen.a = p.fresnel_sheen.a.min(0.14);
+            if mode == ThemeMode::AlpineGlass {
+                p.surface_base = Color::from_rgb(0.88, 0.92, 0.97);
+                p.surface_elevated = Color::from_rgb(0.91, 0.94, 0.98);
+                p.rim_specular_light = Color::from_rgba(0.14, 0.24, 0.38, 0.24);
+            } else {
+                p.rim_specular_light.a = p.rim_specular_light.a.min(0.18);
+            }
         }
+        p
     }
 }
 
@@ -290,9 +309,25 @@ pub fn liquid_notch_style(
     is_audio_playing: bool,
     radius: f32,
 ) -> container::Style {
-    let p = LiquidPalette::for_theme(palette.mode);
+    liquid_notch_style_with_low_vram(
+        palette,
+        is_focused,
+        is_audio_playing,
+        radius,
+        crate::is_low_vram_or_vm_mode(),
+    )
+}
 
-    let (rim_color, shadow_color) = if is_audio_playing {
+pub fn liquid_notch_style_with_low_vram(
+    palette: ThemePalette,
+    is_focused: bool,
+    is_audio_playing: bool,
+    radius: f32,
+    low_vram: bool,
+) -> container::Style {
+    let p = LiquidPalette::for_theme_with_low_vram(palette.mode, low_vram);
+
+    let (mut rim_color, shadow_color) = if is_audio_playing {
         (
             Color::from_rgba(0.12, 0.65, 1.0, 0.70),
             Color::from_rgba(0.12, 0.48, 0.96, 0.35),
@@ -305,6 +340,9 @@ pub fn liquid_notch_style(
     } else {
         (p.rim_specular_light, p.shadow_ambient)
     };
+    if low_vram {
+        rim_color.a = rim_color.a.min(0.28);
+    }
 
     container::Style {
         text_color: Some(p.text_primary),
@@ -317,7 +355,7 @@ pub fn liquid_notch_style(
         shadow: Shadow {
             color: shadow_color,
             offset: Vector::new(0.0, 6.0),
-            blur_radius: 20.0,
+            blur_radius: if low_vram { 10.0 } else { 20.0 },
         },
         ..Default::default()
     }
@@ -325,7 +363,15 @@ pub fn liquid_notch_style(
 
 /// Generates `container::Style` for standard Liquid cards.
 pub fn liquid_card_style(palette: ThemePalette, radius: f32) -> container::Style {
-    let p = LiquidPalette::for_theme(palette.mode);
+    liquid_card_style_with_low_vram(palette, radius, crate::is_low_vram_or_vm_mode())
+}
+
+pub fn liquid_card_style_with_low_vram(
+    palette: ThemePalette,
+    radius: f32,
+    low_vram: bool,
+) -> container::Style {
+    let p = LiquidPalette::for_theme_with_low_vram(palette.mode, low_vram);
 
     container::Style {
         text_color: Some(p.text_primary),
@@ -338,7 +384,7 @@ pub fn liquid_card_style(palette: ThemePalette, radius: f32) -> container::Style
         shadow: Shadow {
             color: p.shadow_ambient,
             offset: Vector::new(1.0, 6.0),
-            blur_radius: 20.0,
+            blur_radius: if low_vram { 8.0 } else { 20.0 },
         },
         ..Default::default()
     }
@@ -350,7 +396,21 @@ pub fn liquid_widget_style(
     is_elevated: bool,
     radius: f32,
 ) -> container::Style {
-    let p = LiquidPalette::for_theme(palette.mode);
+    liquid_widget_style_with_low_vram(
+        palette,
+        is_elevated,
+        radius,
+        crate::is_low_vram_or_vm_mode(),
+    )
+}
+
+pub fn liquid_widget_style_with_low_vram(
+    palette: ThemePalette,
+    is_elevated: bool,
+    radius: f32,
+    low_vram: bool,
+) -> container::Style {
+    let p = LiquidPalette::for_theme_with_low_vram(palette.mode, low_vram);
     let bg = if is_elevated {
         p.surface_elevated
     } else {
@@ -368,7 +428,17 @@ pub fn liquid_widget_style(
         shadow: Shadow {
             color: p.shadow_ambient,
             offset: Vector::new(0.0, if is_elevated { 8.0 } else { 4.0 }),
-            blur_radius: if is_elevated { 24.0 } else { 14.0 },
+            blur_radius: if low_vram {
+                if is_elevated {
+                    10.0
+                } else {
+                    8.0
+                }
+            } else if is_elevated {
+                24.0
+            } else {
+                14.0
+            },
         },
         ..Default::default()
     }
@@ -391,10 +461,11 @@ pub fn liquid_notch<'a, M: 'a>(
     is_focused: bool,
     is_audio_playing: bool,
 ) -> Element<'a, M> {
-    let p = LiquidPalette::for_theme(palette.mode);
+    let low_vram = crate::is_low_vram_or_vm_mode();
+    let p = LiquidPalette::for_theme_with_low_vram(palette.mode, low_vram);
     let pill_radius = (height / 2.0).min(22.0);
 
-    let (rim_color, shadow_color) = if is_audio_playing {
+    let (mut rim_color, shadow_color) = if is_audio_playing {
         (
             Color::from_rgba(0.12, 0.65, 1.0, 0.75),
             Color::from_rgba(0.12, 0.48, 0.96, 0.45),
@@ -407,25 +478,43 @@ pub fn liquid_notch<'a, M: 'a>(
     } else {
         (p.rim_specular_light, p.shadow_ambient)
     };
+    if low_vram {
+        rim_color.a = rim_color.a.min(0.28);
+    }
 
     let frost_tint = crate::theme::adaptive_frost_tint(palette);
-    let notch_top = crate::theme::blend_frost_tint(
+    let mut notch_top = crate::theme::blend_frost_tint(
         Color {
             a: 0.30,
             ..frost_tint
         },
         p.surface_base,
     );
-    let notch_bot = crate::theme::blend_frost_tint(
+    let mut notch_bot = crate::theme::blend_frost_tint(
         Color {
             a: 0.24,
             ..frost_tint
         },
         p.surface_base,
     );
+    if low_vram {
+        notch_top = crate::theme::composite_over(notch_top, p.surface_base);
+        notch_bot = crate::theme::composite_over(notch_bot, p.surface_base);
+    }
     let notch_grad = iced::gradient::Linear::new(iced::Degrees(135.0))
         .add_stop(0.0, notch_top)
         .add_stop(1.0, notch_bot);
+
+    let inner_shadow = if low_vram {
+        Shadow::default()
+    } else {
+        Shadow {
+            // Crisp Top-Left specular highlight (Light Azimuth 135°)
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.28),
+            offset: Vector::new(-1.0, -1.0),
+            blur_radius: 2.0,
+        }
+    };
 
     // Outer Container: Soft diffused ambient ground shadow + 1px top-left specular rim feel
     container(
@@ -443,12 +532,7 @@ pub fn liquid_notch<'a, M: 'a>(
                     width: 1.0,
                     radius: Radius::from(pill_radius),
                 },
-                shadow: Shadow {
-                    // Crisp Top-Left specular highlight (Light Azimuth 135°)
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.28),
-                    offset: Vector::new(-1.0, -1.0),
-                    blur_radius: 2.0,
-                },
+                shadow: inner_shadow,
                 ..Default::default()
             }),
     )
@@ -461,7 +545,7 @@ pub fn liquid_notch<'a, M: 'a>(
         shadow: Shadow {
             color: shadow_color,
             offset: Vector::new(0.0, 8.0),
-            blur_radius: 22.0,
+            blur_radius: if low_vram { 10.0 } else { 22.0 },
         },
         ..Default::default()
     })
@@ -474,7 +558,17 @@ pub fn liquid_card<'a, M: 'a>(
     radius: f32,
     palette: ThemePalette,
 ) -> Element<'a, M> {
-    let p = LiquidPalette::for_theme(palette.mode);
+    let low_vram = crate::is_low_vram_or_vm_mode();
+    let p = LiquidPalette::for_theme_with_low_vram(palette.mode, low_vram);
+    let inner_shadow = if low_vram {
+        Shadow::default()
+    } else {
+        Shadow {
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.20),
+            offset: Vector::new(-1.5, -1.5),
+            blur_radius: 4.0,
+        }
+    };
 
     container(
         container(content)
@@ -486,11 +580,7 @@ pub fn liquid_card<'a, M: 'a>(
                     width: 1.0,
                     radius: Radius::from(radius),
                 },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.20),
-                    offset: Vector::new(-1.5, -1.5),
-                    blur_radius: 4.0,
-                },
+                shadow: inner_shadow,
                 ..Default::default()
             }),
     )
@@ -503,7 +593,7 @@ pub fn liquid_card<'a, M: 'a>(
         shadow: Shadow {
             color: p.shadow_ambient,
             offset: Vector::new(1.0, 7.0),
-            blur_radius: 22.0,
+            blur_radius: if low_vram { 10.0 } else { 22.0 },
         },
         ..Default::default()
     })
@@ -517,11 +607,21 @@ pub fn liquid_widget<'a, M: 'a>(
     palette: ThemePalette,
     is_elevated: bool,
 ) -> Element<'a, M> {
-    let p = LiquidPalette::for_theme(palette.mode);
+    let low_vram = crate::is_low_vram_or_vm_mode();
+    let p = LiquidPalette::for_theme_with_low_vram(palette.mode, low_vram);
     let bg = if is_elevated {
         p.surface_elevated
     } else {
         p.surface_base
+    };
+    let inner_shadow = if low_vram {
+        Shadow::default()
+    } else {
+        Shadow {
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.22),
+            offset: Vector::new(-1.2, -1.2),
+            blur_radius: 3.5,
+        }
     };
 
     container(
@@ -534,11 +634,7 @@ pub fn liquid_widget<'a, M: 'a>(
                     width: 1.0,
                     radius: Radius::from(radius),
                 },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.22),
-                    offset: Vector::new(-1.2, -1.2),
-                    blur_radius: 3.5,
-                },
+                shadow: inner_shadow,
                 ..Default::default()
             }),
     )
@@ -551,7 +647,13 @@ pub fn liquid_widget<'a, M: 'a>(
         shadow: Shadow {
             color: p.shadow_ambient,
             offset: Vector::new(0.0, if is_elevated { 9.0 } else { 5.0 }),
-            blur_radius: if is_elevated { 26.0 } else { 16.0 },
+            blur_radius: if low_vram {
+                10.0
+            } else if is_elevated {
+                26.0
+            } else {
+                16.0
+            },
         },
         ..Default::default()
     })
@@ -628,5 +730,38 @@ mod tests {
         let corner_oversized = sdf_rounded_box([50.0, 20.0], [50.0, 20.0], 30.0);
         let corner_clamped = sdf_rounded_box([50.0, 20.0], [50.0, 20.0], 20.0);
         assert!((corner_oversized - corner_clamped).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_vm_low_vram_clamps_liquid_palette_and_frosted_surfaces() {
+        for mode in [
+            ThemeMode::DarkSpace,
+            ThemeMode::AlpineGlass,
+            ThemeMode::VioletNebula,
+            ThemeMode::SolarAmber,
+        ] {
+            let lp = LiquidPalette::for_theme_with_low_vram(mode, true);
+            assert_eq!(lp.surface_base.a, 1.0);
+            assert_eq!(lp.surface_elevated.a, 1.0);
+            assert!(lp.fresnel_sheen.a <= 0.14);
+            assert!(lp.rim_specular_light.a <= 0.24);
+
+            let tp = ThemePalette::for_mode_with_low_vram(mode, true);
+            assert_eq!(tp.background.a, 1.0);
+            assert!((0.50..=0.95).contains(&tp.glass_surface.a));
+            assert!(tp.glass_surface.a < 1.0);
+
+            let frosted = crate::theme::frosted_glass_style_with_low_vram(tp, 16.0, false, true);
+            assert!(frosted.border.color.a <= 0.24);
+            assert!(frosted.shadow.blur_radius <= 10.0);
+
+            let app_style = crate::theme::application_style(mode);
+            assert_eq!(app_style.background_color.a, 1.0);
+        }
+
+        let win =
+            crate::theme::desktop_window_settings(iced::Size::new(1280.0, 800.0), true, false);
+        assert!(!win.transparent);
+        assert!(!win.blur);
     }
 }

@@ -36,6 +36,33 @@ use crate::core_logic::{
 };
 
 pub fn run_webkit_runner(config: RunnerConfig) -> i32 {
+    let vm_marker = [
+        "/sys/class/dmi/id/product_name",
+        "/sys/class/dmi/id/sys_vendor",
+        "/sys/class/dmi/id/board_vendor",
+    ]
+    .iter()
+    .filter_map(|p| std::fs::read_to_string(p).ok())
+    .chain(std::env::var("WGPU_ADAPTER_NAME").ok())
+    .chain(std::env::var("LIBGL_ALWAYS_SOFTWARE").ok())
+    .any(|v| {
+        let l = v.trim().to_ascii_lowercase();
+        matches!(l.as_str(), "1" | "true" | "yes")
+            || l.contains("virtualbox")
+            || l.contains("vmware")
+            || l.contains("qemu")
+            || l.contains("llvmpipe")
+    });
+
+    if config.disable_gpu || vm_marker {
+        if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        }
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
+
     if let Err(e) = gtk::init() {
         error!("GTK initialization failed: {e}");
         return 1;

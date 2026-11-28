@@ -37,62 +37,34 @@ pub struct LaunchOptions {
     pub smoke_frames: Option<u32>,
 }
 
-/// Returns `true` when DMI strings match common hypervisors whose Linux X11/Openbox
-/// stacks often suffer from software Vulkan (`lavapipe`) or OpenGL black swapchains.
-pub fn is_vm_dmi_marker(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    [
-        "virtualbox",
-        "innotek",
-        "oracle",
-        "qemu",
-        "kvm",
-        "vmware",
-        "bochs",
-        "hyper-v",
-        "microsoft corporation",
-        "xen",
-    ]
-    .iter()
-    .any(|marker| lower.contains(marker))
-}
+pub use mindset_sys::kernel::vm::{
+    is_low_vram_or_vm_mode, is_software_gl_env_value, is_vm_dmi_marker, is_vm_or_software_renderer,
+    is_vm_or_software_renderer_marker,
+};
 
 /// Configures `ICED_BACKEND` before `iced::application` initializes graphics surfaces.
-/// On Linux virtual machines (or `nomodeset`), defaults `ICED_BACKEND=tiny-skia` unless
-/// `ICED_BACKEND` or `MINDSET_FORCE_GPU=1` is already explicitly provided, preventing
-/// VirtualBox black screens caused by Mesa `lavapipe`/`llvmpipe` swapchain failures.
+/// Inspects `/sys/class/dmi/id/product_name` (and sibling DMI nodes / `/proc/cmdline` on Linux)
+/// as well as `LIBGL_ALWAYS_SOFTWARE` and `WGPU_ADAPTER_NAME` for `"VirtualBox"`, `"VMware"`,
+/// `"QEMU"`, or `"llvmpipe"`. When detected and `ICED_BACKEND` is not already set by the user
+/// (and `MINDSET_FORCE_GPU != 1`), automatically sets `ICED_BACKEND=tiny-skia` so window maximize
+/// and HiDPI scale transitions never corrupt the wgpu swapchain or font glyph atlas.
 pub fn configure_runtime_graphics_backend() {
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var_os("ICED_BACKEND").is_some()
-            || std::env::var("MINDSET_FORCE_GPU").as_deref() == Ok("1")
+    let user_backend_set = std::env::var("ICED_BACKEND")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+    if user_backend_set || std::env::var("MINDSET_FORCE_GPU").as_deref() == Ok("1") {
+        return;
+    }
+
+    if is_vm_or_software_renderer() {
+        std::env::set_var("ICED_BACKEND", "tiny-skia");
+        if std::env::var("MINDSET_LOW_OVERHEAD")
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true)
         {
-            return;
+            std::env::set_var("MINDSET_LOW_OVERHEAD", "1");
         }
-
-        let dmi_paths = [
-            "/sys/class/dmi/id/product_name",
-            "/sys/class/dmi/id/sys_vendor",
-            "/sys/class/dmi/id/board_vendor",
-        ];
-        let in_vm = dmi_paths
-            .iter()
-            .filter_map(|p| std::fs::read_to_string(p).ok())
-            .any(|contents| is_vm_dmi_marker(&contents));
-
-        let nomodeset = std::fs::read_to_string("/proc/cmdline")
-            .map(|cmd| cmd.split_whitespace().any(|tok| tok == "nomodeset"))
-            .unwrap_or(false);
-
-        if in_vm || nomodeset {
-            std::env::set_var("ICED_BACKEND", "tiny-skia");
-            if std::env::var_os("MINDSET_LOW_OVERHEAD").is_none() {
-                std::env::set_var("MINDSET_LOW_OVERHEAD", "1");
-            }
-            eprintln!(
-                "[MindSet Boot] Detected VM/nomodeset (vm={in_vm}, nomodeset={nomodeset}) -> ICED_BACKEND=tiny-skia"
-            );
-        }
+        eprintln!("[MindSet Boot] Detected VM/software renderer -> ICED_BACKEND=tiny-skia");
     }
 }
 
@@ -4924,7 +4896,10 @@ impl MindSetApp {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_t| container::Style {
-                background: Some(iced::Background::Color(palette.background)),
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 1.0,
+                    ..palette.background
+                })),
                 text_color: Some(palette.text_primary),
                 ..Default::default()
             })
@@ -4933,6 +4908,17 @@ impl MindSetApp {
 
     pub fn theme(&self) -> iced::Theme {
         iced::Theme::Dark
+    }
+
+    pub fn style(&self, _theme: &iced::Theme) -> iced::theme::Style {
+        if self.boot_splash.is_active {
+            iced::theme::Style {
+                background_color: iced::Color::from_rgb(0.035, 0.043, 0.068),
+                text_color: iced::Color::from_rgb(0.98, 0.99, 1.0),
+            }
+        } else {
+            theme::application_style(self.core.preferences.theme)
+        }
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -6196,5 +6182,66 @@ mod tests {
         assert!(is_vm_dmi_marker("VMware Virtual Platform"));
         assert!(!is_vm_dmi_marker("Lenovo ThinkPad X1 Carbon"));
         assert!(!is_vm_dmi_marker("ASUSTeK COMPUTER INC."));
+
+        assert!(is_vm_or_software_renderer_marker("llvmpipe"));
+        assert!(is_software_gl_env_value("1"));
+        assert!(!is_software_gl_env_value("0"));
+    }
+
+    #[test]
+    fn test_opaque_application_style_and_vm_backend_env_config() {
+        let (mut app, dir) = temp_app("app_style_vm");
+        assert_eq!(app.style(&iced::Theme::Dark).background_color.a, 1.0);
+        app.boot_splash.skip();
+        for mode in [
+            ThemeMode::DarkSpace,
+            ThemeMode::AlpineGlass,
+            ThemeMode::VioletNebula,
+            ThemeMode::SolarAmber,
+        ] {
+            app.core.preferences.theme = mode;
+            assert_eq!(app.style(&iced::Theme::Dark).background_color.a, 1.0);
+        }
+
+        // Verify configure_runtime_graphics_backend sets ICED_BACKEND=tiny-skia on llvmpipe
+        // without overwriting a user-specified ICED_BACKEND.
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_iced = std::env::var_os("ICED_BACKEND");
+        let prev_wgpu = std::env::var_os("WGPU_ADAPTER_NAME");
+        let prev_force = std::env::var_os("MINDSET_FORCE_GPU");
+        let prev_low = std::env::var_os("MINDSET_LOW_OVERHEAD");
+
+        std::env::remove_var("ICED_BACKEND");
+        std::env::remove_var("MINDSET_FORCE_GPU");
+        std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe (LLVM 19.1.7, 256 bits)");
+        configure_runtime_graphics_backend();
+        assert_eq!(
+            std::env::var("ICED_BACKEND").ok().as_deref(),
+            Some("tiny-skia")
+        );
+
+        std::env::set_var("ICED_BACKEND", "wgpu");
+        configure_runtime_graphics_backend();
+        assert_eq!(std::env::var("ICED_BACKEND").ok().as_deref(), Some("wgpu"));
+
+        match prev_iced {
+            Some(v) => std::env::set_var("ICED_BACKEND", v),
+            None => std::env::remove_var("ICED_BACKEND"),
+        }
+        match prev_wgpu {
+            Some(v) => std::env::set_var("WGPU_ADAPTER_NAME", v),
+            None => std::env::remove_var("WGPU_ADAPTER_NAME"),
+        }
+        match prev_force {
+            Some(v) => std::env::set_var("MINDSET_FORCE_GPU", v),
+            None => std::env::remove_var("MINDSET_FORCE_GPU"),
+        }
+        match prev_low {
+            Some(v) => std::env::set_var("MINDSET_LOW_OVERHEAD", v),
+            None => std::env::remove_var("MINDSET_LOW_OVERHEAD"),
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

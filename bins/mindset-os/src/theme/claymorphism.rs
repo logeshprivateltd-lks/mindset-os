@@ -31,123 +31,145 @@ impl Default for ClayPalette {
     }
 }
 
-/// Puffy Claymorphic card container with tactile inner dome + tinted outer drop shadow
-pub fn clay_card<'a, M: 'a>(content: impl Into<Element<'a, M>>, radius: f32) -> Element<'a, M> {
-    let p = ClayPalette::default();
+#[derive(Debug, Clone, Copy)]
+struct ClayShellSpec {
+    bg: Color,
+    border_color: Color,
+    border_width: f32,
+    radius: f32,
+    padding: iced::Padding,
+    text_color: Option<Color>,
+    inner_highlight_alpha: f32,
+    inner_offset: Vector,
+    inner_blur: f32,
+    outer_shadow_color: Color,
+    outer_offset: Vector,
+    outer_blur: f32,
+    size: Option<f32>,
+}
 
-    // Outer layer: Soft tinted directional drop shadow (Azimuth ~135°)
-    container(
-        // Inner layer: Tactile 3D dome with top-left specular highlight
-        container(content)
-            .padding(14)
-            .style(move |_theme: &Theme| container::Style {
-                background: Some(Background::Color(p.grad_bottom)),
-                border: Border {
-                    color: p.rim_light,
-                    width: 1.5,
-                    radius: radius.into(),
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.38), // Top-left inner dome highlight
-                    offset: Vector::new(-2.5, -2.5),
-                    blur_radius: 6.0,
-                },
-                ..Default::default()
-            }),
-    )
+fn clay_shell<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    spec: ClayShellSpec,
+) -> Element<'a, M> {
+    let low_vram = crate::is_low_vram_or_vm_mode();
+    let inner_shadow = if low_vram {
+        Shadow::default()
+    } else {
+        Shadow {
+            color: Color::from_rgba(1.0, 1.0, 1.0, spec.inner_highlight_alpha),
+            offset: spec.inner_offset,
+            blur_radius: spec.inner_blur,
+        }
+    };
+
+    let mut inner = container(content).padding(spec.padding);
+    if let Some(dim) = spec.size {
+        inner = inner
+            .width(dim)
+            .height(dim)
+            .align_x(iced::Alignment::Center)
+            .align_y(iced::Alignment::Center);
+    }
+
+    container(inner.style(move |_theme: &Theme| container::Style {
+        text_color: spec.text_color,
+        background: Some(Background::Color(spec.bg)),
+        border: Border {
+            color: spec.border_color,
+            width: spec.border_width,
+            radius: spec.radius.into(),
+        },
+        shadow: inner_shadow,
+        ..Default::default()
+    }))
     .style(move |_theme: &Theme| container::Style {
         background: None,
         border: Border {
-            radius: radius.into(),
+            radius: spec.radius.into(),
             ..Default::default()
         },
         shadow: Shadow {
-            color: p.outer_shadow, // Deep colored ambient drop shadow
-            offset: Vector::new(2.0, 9.0),
-            blur_radius: 22.0,
+            color: spec.outer_shadow_color,
+            offset: spec.outer_offset,
+            blur_radius: if low_vram {
+                spec.outer_blur.min(10.0)
+            } else {
+                spec.outer_blur
+            },
         },
         ..Default::default()
     })
     .into()
+}
+
+/// Puffy Claymorphic card container with tactile inner dome + tinted outer drop shadow
+pub fn clay_card<'a, M: 'a>(content: impl Into<Element<'a, M>>, radius: f32) -> Element<'a, M> {
+    let p = ClayPalette::default();
+    clay_shell(
+        content,
+        ClayShellSpec {
+            bg: p.grad_bottom,
+            border_color: p.rim_light,
+            border_width: 1.5,
+            radius,
+            padding: iced::Padding::from(14),
+            text_color: None,
+            inner_highlight_alpha: 0.38,
+            inner_offset: Vector::new(-2.5, -2.5),
+            inner_blur: 6.0,
+            outer_shadow_color: p.outer_shadow,
+            outer_offset: Vector::new(2.0, 9.0),
+            outer_blur: 22.0,
+            size: None,
+        },
+    )
 }
 
 /// Floating Claymorphic circular orb for Maindy AI with physics scale support (1.0 -> 1.08 hover -> 0.92 press)
 pub fn clay_orb<'a, M: 'a>(content: impl Into<Element<'a, M>>, size: f32) -> Element<'a, M> {
     let p = ClayPalette::default();
-
-    container(
-        container(content)
-            .width(size)
-            .height(size)
-            .align_x(iced::Alignment::Center)
-            .align_y(iced::Alignment::Center)
-            .style(move |_theme: &Theme| container::Style {
-                background: Some(Background::Color(p.grad_bottom)),
-                border: Border {
-                    color: p.rim_light,
-                    width: 2.0,
-                    radius: 999.0.into(),
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.45), // Inner light reflection
-                    offset: Vector::new(-3.0, -3.0),
-                    blur_radius: 7.0,
-                },
-                ..Default::default()
-            }),
+    clay_shell(
+        content,
+        ClayShellSpec {
+            bg: p.grad_bottom,
+            border_color: p.rim_light,
+            border_width: 2.0,
+            radius: 999.0,
+            padding: iced::Padding::ZERO,
+            text_color: None,
+            inner_highlight_alpha: 0.45,
+            inner_offset: Vector::new(-3.0, -3.0),
+            inner_blur: 7.0,
+            outer_shadow_color: p.outer_shadow,
+            outer_offset: Vector::new(2.0, 10.0),
+            outer_blur: 24.0,
+            size: Some(size),
+        },
     )
-    .style(move |_theme: &Theme| container::Style {
-        background: None,
-        border: Border {
-            radius: 999.0.into(),
-            ..Default::default()
-        },
-        shadow: Shadow {
-            color: p.outer_shadow,
-            offset: Vector::new(2.0, 10.0),
-            blur_radius: 24.0,
-        },
-        ..Default::default()
-    })
-    .into()
 }
 
 /// 28px rounded Claymorphic chat bubble for Maindy AI tutor responses
 pub fn clay_bubble<'a, M: 'a>(content: impl Into<Element<'a, M>>, radius: f32) -> Element<'a, M> {
     let p = ClayPalette::default();
-
-    container(
-        container(content)
-            .padding(12)
-            .style(move |_theme: &Theme| container::Style {
-                background: Some(Background::Color(p.grad_bottom)),
-                border: Border {
-                    color: p.rim_light,
-                    width: 1.5,
-                    radius: radius.into(),
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.35),
-                    offset: Vector::new(-2.0, -2.0),
-                    blur_radius: 5.0,
-                },
-                ..Default::default()
-            }),
+    clay_shell(
+        content,
+        ClayShellSpec {
+            bg: p.grad_bottom,
+            border_color: p.rim_light,
+            border_width: 1.5,
+            radius,
+            padding: iced::Padding::from(12),
+            text_color: None,
+            inner_highlight_alpha: 0.35,
+            inner_offset: Vector::new(-2.0, -2.0),
+            inner_blur: 5.0,
+            outer_shadow_color: p.outer_shadow,
+            outer_offset: Vector::new(1.5, 6.0),
+            outer_blur: 16.0,
+            size: None,
+        },
     )
-    .style(move |_theme: &Theme| container::Style {
-        background: None,
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        shadow: Shadow {
-            color: p.outer_shadow,
-            offset: Vector::new(1.5, 6.0),
-            blur_radius: 16.0,
-        },
-        ..Default::default()
-    })
-    .into()
 }
 
 /// Soft warm-tinted Claymorphic tutor card with crisp dark ink (WCAG AAA >= 12:1).
@@ -160,40 +182,24 @@ pub fn clay_tutor_card<'a, M: 'a>(
     let warm_surface = Color::from_rgb(0.976, 0.961, 1.0); // #F9F5FF soft warm lavender-cream
     let rim = Color::from_rgba(0.45, 0.38, 0.92, 0.24);
     let shadow_tint = Color::from_rgba(0.28, 0.22, 0.65, 0.18);
-
-    container(
-        container(content)
-            .padding([12, 16])
-            .style(move |_theme: &Theme| container::Style {
-                text_color: Some(Color::from_rgb(0.09, 0.11, 0.22)), // #171C38 dark ink
-                background: Some(Background::Color(warm_surface)),
-                border: Border {
-                    color: rim,
-                    width: 1.2,
-                    radius: radius.into(),
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.85), // Top-left inner matte highlight
-                    offset: Vector::new(-2.0, -2.0),
-                    blur_radius: 5.0,
-                },
-                ..Default::default()
-            }),
+    clay_shell(
+        content,
+        ClayShellSpec {
+            bg: warm_surface,
+            border_color: rim,
+            border_width: 1.2,
+            radius,
+            padding: iced::Padding::from([12, 16]),
+            text_color: Some(Color::from_rgb(0.09, 0.11, 0.22)),
+            inner_highlight_alpha: 0.85,
+            inner_offset: Vector::new(-2.0, -2.0),
+            inner_blur: 5.0,
+            outer_shadow_color: shadow_tint,
+            outer_offset: Vector::new(2.0, 6.0),
+            outer_blur: 16.0,
+            size: None,
+        },
     )
-    .style(move |_theme: &Theme| container::Style {
-        background: None,
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        shadow: Shadow {
-            color: shadow_tint,
-            offset: Vector::new(2.0, 6.0),
-            blur_radius: 16.0,
-        },
-        ..Default::default()
-    })
-    .into()
 }
 
 /// Soft honey-tinted Claymorphic inline card for interactive Study Capsules & confirmations.
@@ -204,76 +210,45 @@ pub fn clay_capsule_card<'a, M: 'a>(
     let warm_cream = Color::from_rgb(1.0, 0.976, 0.941); // #FFF9F0 warm tactile clay
     let rim = Color::from_rgba(0.92, 0.54, 0.12, 0.34);
     let shadow_tint = Color::from_rgba(0.45, 0.24, 0.04, 0.14);
-
-    container(
-        container(content)
-            .padding(14)
-            .style(move |_theme: &Theme| container::Style {
-                text_color: Some(Color::from_rgb(0.11, 0.10, 0.14)),
-                background: Some(Background::Color(warm_cream)),
-                border: Border {
-                    color: rim,
-                    width: 1.2,
-                    radius: radius.into(),
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.90),
-                    offset: Vector::new(-2.0, -2.0),
-                    blur_radius: 5.0,
-                },
-                ..Default::default()
-            }),
+    clay_shell(
+        content,
+        ClayShellSpec {
+            bg: warm_cream,
+            border_color: rim,
+            border_width: 1.2,
+            radius,
+            padding: iced::Padding::from(14),
+            text_color: Some(Color::from_rgb(0.11, 0.10, 0.14)),
+            inner_highlight_alpha: 0.90,
+            inner_offset: Vector::new(-2.0, -2.0),
+            inner_blur: 5.0,
+            outer_shadow_color: shadow_tint,
+            outer_offset: Vector::new(2.0, 6.0),
+            outer_blur: 14.0,
+            size: None,
+        },
     )
-    .style(move |_theme: &Theme| container::Style {
-        background: None,
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        shadow: Shadow {
-            color: shadow_tint,
-            offset: Vector::new(2.0, 6.0),
-            blur_radius: 14.0,
-        },
-        ..Default::default()
-    })
-    .into()
 }
 
 /// Claymorphic top header banner for Maindy AI
 pub fn clay_header<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let p = ClayPalette::default();
-
-    container(
-        container(content)
-            .padding([8, 14])
-            .style(move |_theme: &Theme| container::Style {
-                background: Some(Background::Color(p.grad_bottom)),
-                border: Border {
-                    color: p.rim_light,
-                    width: 1.5,
-                    radius: 28.0.into(),
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.35),
-                    offset: Vector::new(-2.0, -2.0),
-                    blur_radius: 5.0,
-                },
-                ..Default::default()
-            }),
+    clay_shell(
+        content,
+        ClayShellSpec {
+            bg: p.grad_bottom,
+            border_color: p.rim_light,
+            border_width: 1.5,
+            radius: 28.0,
+            padding: iced::Padding::from([8, 14]),
+            text_color: None,
+            inner_highlight_alpha: 0.35,
+            inner_offset: Vector::new(-2.0, -2.0),
+            inner_blur: 5.0,
+            outer_shadow_color: p.outer_shadow,
+            outer_offset: Vector::new(1.5, 6.0),
+            outer_blur: 16.0,
+            size: None,
+        },
     )
-    .style(move |_theme: &Theme| container::Style {
-        background: None,
-        border: Border {
-            radius: 28.0.into(),
-            ..Default::default()
-        },
-        shadow: Shadow {
-            color: p.outer_shadow,
-            offset: Vector::new(1.5, 6.0),
-            blur_radius: 16.0,
-        },
-        ..Default::default()
-    })
-    .into()
 }

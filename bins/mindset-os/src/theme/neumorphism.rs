@@ -121,21 +121,36 @@ pub fn neu_card<'a, M: 'a>(
     radius: f32,
     opacity: f32,
 ) -> Element<'a, M> {
+    let low_vram = crate::is_low_vram_or_vm_mode();
     let surface_base = palette.surface_base;
     let shadow_light = palette.shadow_light;
     let shadow_dark = palette.shadow_dark;
+    let surface_alpha = if low_vram {
+        1.0
+    } else {
+        (0.92 * opacity).clamp(0.0, 1.0)
+    };
+    let light_shadow_alpha = if low_vram {
+        (shadow_light.a * opacity).min(0.14)
+    } else {
+        (shadow_light.a * opacity).clamp(0.0, 1.0)
+    };
 
     // Inner layer: matte surface + bottom-right dark depth shadow
     let inner = container(content)
         .padding(14)
         .style(move |_theme: &Theme| container::Style {
             background: Some(Background::Color(Color {
-                a: (0.92 * opacity).clamp(0.0, 1.0),
+                a: surface_alpha,
                 ..surface_base
             })),
             border: Border {
                 color: Color {
-                    a: (0.55 * opacity).clamp(0.0, 1.0),
+                    a: if low_vram {
+                        (0.24 * opacity).clamp(0.0, 1.0)
+                    } else {
+                        (0.55 * opacity).clamp(0.0, 1.0)
+                    },
                     ..shadow_light
                 },
                 width: 1.0,
@@ -147,7 +162,7 @@ pub fn neu_card<'a, M: 'a>(
                     ..shadow_dark
                 },
                 offset: Vector::new(5.0, 5.0),
-                blur_radius: 12.0,
+                blur_radius: if low_vram { 8.0 } else { 12.0 },
             },
             ..Default::default()
         });
@@ -162,11 +177,11 @@ pub fn neu_card<'a, M: 'a>(
             },
             shadow: Shadow {
                 color: Color {
-                    a: (shadow_light.a * opacity).clamp(0.0, 1.0),
+                    a: light_shadow_alpha,
                     ..shadow_light
                 },
                 offset: Vector::new(-4.0, -4.0),
-                blur_radius: 10.0,
+                blur_radius: if low_vram { 6.0 } else { 10.0 },
             },
             ..Default::default()
         })

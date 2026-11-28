@@ -251,6 +251,19 @@ impl ChromiumEngineBridge {
         None
     }
 
+    /// Appends Chromium/Electron/WebKit `--disable-gpu --disable-gpu-compositing` flags
+    /// when running inside a VM or software renderer so pages do not open as a blank white window.
+    pub fn append_vm_gpu_flags(args: &mut Vec<String>, in_vm: bool) {
+        if !in_vm {
+            return;
+        }
+        for flag in ["--disable-gpu", "--disable-gpu-compositing"] {
+            if !args.iter().any(|existing| existing == flag) {
+                args.push(flag.to_string());
+            }
+        }
+    }
+
     /// Validates the URL through MindSet network policies and produces the locked-down CLI arguments.
     /// Strictly guarantees `--incognito` and `--inprivate` are never included.
     pub fn prepare_launch_command(
@@ -259,6 +272,24 @@ impl ChromiumEngineBridge {
         entertainment: &mut EntertainmentShield,
         youtube: &mut YoutubeGuard,
         focus_active: bool,
+    ) -> Result<(PathBuf, Vec<String>), String> {
+        self.prepare_launch_command_with_vm(
+            url,
+            entertainment,
+            youtube,
+            focus_active,
+            mindset_sys::kernel::vm::is_vm_or_software_renderer(),
+        )
+    }
+
+    /// Variant of [`Self::prepare_launch_command`] with explicit VM GPU-disable control.
+    pub fn prepare_launch_command_with_vm(
+        &self,
+        url: &str,
+        entertainment: &mut EntertainmentShield,
+        youtube: &mut YoutubeGuard,
+        focus_active: bool,
+        in_vm: bool,
     ) -> Result<(PathBuf, Vec<String>), String> {
         // 1. Validate scheme & normalize
         let normalized = PolicyGuard::validate_url_scheme(url)?;
@@ -283,7 +314,7 @@ impl ChromiumEngineBridge {
         self.ensure_shield_extension_on_disk()?;
 
         // 6. Build locked-down CLI arguments
-        let args = vec![
+        let mut args = vec![
             format!("--app={normalized}"),
             format!("--user-data-dir={}", self.profile_dir.display()),
             format!("--load-extension={}", self.extension_dir.display()),
@@ -291,6 +322,7 @@ impl ChromiumEngineBridge {
             "--no-first-run".to_string(),
             "--no-default-browser-check".to_string(),
         ];
+        Self::append_vm_gpu_flags(&mut args, in_vm);
 
         // 7. Sanitize arguments through PolicyGuard as secondary defense-in-depth
         let sanitized = PolicyGuard::sanitize_browser_args(&args);
@@ -416,16 +448,26 @@ impl ChromiumEngineBridge {
 
     /// Spawns the real installed YouTube desktop application in dedicated standalone app mode.
     pub fn spawn_youtube_app() -> Result<String, String> {
+        let in_vm = mindset_sys::kernel::vm::is_vm_or_software_renderer();
+
         #[cfg(target_os = "linux")]
         {
             // 1. Prefer hardened WebKitGTK 4.1 Focus Guard runtime (`youtube.ms`)
+            let mut runner_args = vec!["--app".to_string(), "youtube".to_string()];
+            Self::append_vm_gpu_flags(&mut runner_args, in_vm);
             for runner in [
                 "/usr/local/bin/ms-runner",
                 "/opt/mindset-os/bin/ms-runner",
                 "ms-runner",
             ] {
                 if runner == "ms-runner" || std::path::Path::new(runner).exists() {
-                    if let Ok(child) = Command::new(runner).args(["--app", "youtube"]).spawn() {
+                    let mut cmd = Command::new(runner);
+                    cmd.args(&runner_args);
+                    if in_vm {
+                        cmd.env("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+                            .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+                    }
+                    if let Ok(child) = cmd.spawn() {
                         return Ok(format!(
                             "Launched Hardened YouTube Study (youtube.ms, PID: {})",
                             child.id()
@@ -435,16 +477,46 @@ impl ChromiumEngineBridge {
             }
 
             // 2. Try registered desktop app launcher
-            if let Ok(child) = Command::new("gtk-launch").arg("youtube").spawn() {
+            let mut gtk_cmd = Command::new("gtk-launch");
+            gtk_cmd.arg("youtube");
+            if in_vm {
+                gtk_cmd
+                    .env("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+                    .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
+            if let Ok(child) = gtk_cmd.spawn() {
                 return Ok(format!(
                     "Launched YouTube App via gtk-launch (PID: {})",
                     child.id()
                 ));
             }
 
-            // Fallback to xdg-open (routed to ms-runner.desktop on Debian 13)
-            let child = Command::new("xdg-open")
-                .arg("https://www.youtube.com")
+            // 3. Fallback to installed Linux Chromium binary with GPU-disable flags in VM
+            for bin in [
+                "/usr/bin/google-chrome",
+                "/usr/bin/chromium",
+                "/usr/bin/chromium-browser",
+                "/usr/bin/microsoft-edge",
+                "/usr/bin/brave-browser",
+            ] {
+                if std::path::Path::new(bin).exists() {
+                    let mut args = vec!["--app=https://www.youtube.com".to_string()];
+                    Self::append_vm_gpu_flags(&mut args, in_vm);
+                    if let Ok(child) = Command::new(bin).args(&args).spawn() {
+                        return Ok(format!("Launched YouTube App ({bin}, PID: {})", child.id()));
+                    }
+                }
+            }
+
+            // 4. Fallback to xdg-open (routed to ms-runner.desktop on Debian 13)
+            let mut xdg_cmd = Command::new("xdg-open");
+            xdg_cmd.arg("https://www.youtube.com");
+            if in_vm {
+                xdg_cmd
+                    .env("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+                    .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
+            let child = xdg_cmd
                 .spawn()
                 .map_err(|e| format!("Failed to open YouTube: {e}"))?;
             Ok(format!("Opened YouTube via xdg-open (PID: {})", child.id()))
@@ -462,8 +534,10 @@ impl ChromiumEngineBridge {
 
             for bin in candidates {
                 if std::path::Path::new(bin).exists() {
+                    let mut args = vec!["--app=https://www.youtube.com".to_string()];
+                    Self::append_vm_gpu_flags(&mut args, in_vm);
                     let child = Command::new(bin)
-                        .args(["--app=https://www.youtube.com"])
+                        .args(&args)
                         .spawn()
                         .map_err(|e| format!("Failed to spawn {bin}: {e}"))?;
                     return Ok(format!("Launched YouTube App ({bin}, PID: {})", child.id()));
@@ -483,12 +557,17 @@ impl ChromiumEngineBridge {
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
+            let _ = in_vm;
             Ok("YouTube App launch simulated (non-Linux/Windows target)".to_string())
         }
     }
 
     /// Spawns FreeTube ad-free desktop player if installed, with helpful notification on Windows.
     pub fn spawn_freetube_app() -> Result<String, String> {
+        let in_vm = mindset_sys::kernel::vm::is_vm_or_software_renderer();
+        let mut vm_args = Vec::new();
+        Self::append_vm_gpu_flags(&mut vm_args, in_vm);
+
         #[cfg(target_os = "linux")]
         {
             let candidates = [
@@ -500,6 +579,7 @@ impl ChromiumEngineBridge {
             for bin in candidates {
                 if std::path::Path::new(bin).exists() {
                     let child = Command::new(bin)
+                        .args(&vm_args)
                         .spawn()
                         .map_err(|e| format!("Failed to launch FreeTube at {bin}: {e}"))?;
                     return Ok(format!(
@@ -522,6 +602,7 @@ impl ChromiumEngineBridge {
             for bin in candidates {
                 if std::path::Path::new(bin).exists() {
                     let child = Command::new(bin)
+                        .args(&vm_args)
                         .spawn()
                         .map_err(|e| format!("Failed to launch FreeTube: {e}"))?;
                     return Ok(format!("Launched FreeTube (PID: {})", child.id()));
@@ -534,6 +615,7 @@ impl ChromiumEngineBridge {
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
+            let _ = vm_args;
             Ok("FreeTube launch simulated".to_string())
         }
     }
@@ -542,20 +624,31 @@ impl ChromiumEngineBridge {
     /// with dedicated student profile and pre-configured study bookmarks.
     pub fn spawn_mindset_browser(target_url: Option<&str>) -> Result<String, String> {
         let url = target_url.unwrap_or("https://www.google.com");
+        let in_vm = mindset_sys::kernel::vm::is_vm_or_software_renderer();
 
         #[cfg(target_os = "linux")]
         {
             // 1. Prefer hardened WebKitGTK 4.1 Focus Guard runtime (`google.ms`)
+            let mut runner_args = vec![
+                "--app".to_string(),
+                "google".to_string(),
+                "--url".to_string(),
+                url.to_string(),
+            ];
+            Self::append_vm_gpu_flags(&mut runner_args, in_vm);
             for runner in [
                 "/usr/local/bin/ms-runner",
                 "/opt/mindset-os/bin/ms-runner",
                 "ms-runner",
             ] {
                 if runner == "ms-runner" || std::path::Path::new(runner).exists() {
-                    if let Ok(child) = Command::new(runner)
-                        .args(["--app", "google", "--url", url])
-                        .spawn()
-                    {
+                    let mut cmd = Command::new(runner);
+                    cmd.args(&runner_args);
+                    if in_vm {
+                        cmd.env("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+                            .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+                    }
+                    if let Ok(child) = cmd.spawn() {
                         return Ok(format!(
                             "Launched Hardened MindSet Browser (google.ms, PID: {})",
                             child.id()
@@ -568,8 +661,40 @@ impl ChromiumEngineBridge {
             let profile = home.join(".local/share/mindset-os/browser-profile");
             Self::setup_study_bookmarks(&profile);
 
-            let child = Command::new("xdg-open")
-                .arg(url)
+            // 2. Prefer Chromium-family binary directly so `--disable-gpu --disable-gpu-compositing`
+            // are forwarded on VM hosts before falling back to xdg-open.
+            for bin in [
+                "/usr/bin/google-chrome",
+                "/usr/bin/chromium",
+                "/usr/bin/chromium-browser",
+                "/usr/bin/microsoft-edge",
+                "/usr/bin/brave-browser",
+            ] {
+                if std::path::Path::new(bin).exists() {
+                    let mut args = vec![
+                        format!("--user-data-dir={}", profile.display()),
+                        "--no-first-run".to_string(),
+                        "--no-default-browser-check".to_string(),
+                    ];
+                    Self::append_vm_gpu_flags(&mut args, in_vm);
+                    args.push(url.to_string());
+                    if let Ok(child) = Command::new(bin).args(&args).spawn() {
+                        return Ok(format!(
+                            "Launched MindSet Browser ({bin}, PID: {})",
+                            child.id()
+                        ));
+                    }
+                }
+            }
+
+            let mut xdg_cmd = Command::new("xdg-open");
+            xdg_cmd.arg(url);
+            if in_vm {
+                xdg_cmd
+                    .env("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+                    .env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
+            let child = xdg_cmd
                 .spawn()
                 .map_err(|e| format!("Failed to launch browser: {e}"))?;
             Ok(format!("Opened browser via xdg-open (PID: {})", child.id()))
@@ -590,13 +715,15 @@ impl ChromiumEngineBridge {
 
             for bin in candidates {
                 if std::path::Path::new(bin).exists() {
+                    let mut args = vec![
+                        format!("--user-data-dir={}", profile.display()),
+                        "--no-first-run".to_string(),
+                        "--no-default-browser-check".to_string(),
+                    ];
+                    Self::append_vm_gpu_flags(&mut args, in_vm);
+                    args.push(url.to_string());
                     let child = Command::new(bin)
-                        .args([
-                            &format!("--user-data-dir={}", profile.display()),
-                            "--no-first-run",
-                            "--no-default-browser-check",
-                            url,
-                        ])
+                        .args(&args)
                         .spawn()
                         .map_err(|e| format!("Failed to spawn {bin}: {e}"))?;
                     return Ok(format!(
@@ -615,7 +742,7 @@ impl ChromiumEngineBridge {
 
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            let _ = url;
+            let _ = (url, in_vm);
             Ok("Browser launch simulated".to_string())
         }
     }
@@ -751,5 +878,39 @@ mod tests {
 
         let res_ft = ChromiumEngineBridge::spawn_freetube_app();
         assert!(res_ft.is_ok() || res_ft.is_err());
+    }
+
+    #[test]
+    fn test_vm_gpu_disable_flags_injected_only_in_vm_mode() {
+        let temp_dir = std::env::temp_dir().join("mindset_test_vm_gpu_flags");
+        let bridge = ChromiumEngineBridge::with_paths(temp_dir.clone(), temp_dir.join("profile"));
+        let mut entertainment = EntertainmentShield::new();
+        let mut youtube = YoutubeGuard::new();
+
+        let (_, vm_args) = bridge
+            .prepare_launch_command_with_vm(
+                "wikipedia.org",
+                &mut entertainment,
+                &mut youtube,
+                false,
+                true,
+            )
+            .unwrap();
+        assert!(vm_args.iter().any(|a| a == "--disable-gpu"));
+        assert!(vm_args.iter().any(|a| a == "--disable-gpu-compositing"));
+
+        let (_, host_args) = bridge
+            .prepare_launch_command_with_vm(
+                "wikipedia.org",
+                &mut entertainment,
+                &mut youtube,
+                false,
+                false,
+            )
+            .unwrap();
+        assert!(!host_args.iter().any(|a| a == "--disable-gpu"));
+        assert!(!host_args.iter().any(|a| a == "--disable-gpu-compositing"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }
