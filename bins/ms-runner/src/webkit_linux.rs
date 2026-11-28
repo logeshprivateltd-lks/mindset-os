@@ -237,14 +237,12 @@ fn build_runner_window(gtk_app: &gtk::Application, config: RunnerConfig) {
                     {
                         Ok(verdict) => {
                             if verdict.allowed {
-                                lbl.set_text(&format!(
-                                    "✅ Verified Educational • {}",
-                                    if verdict.category.is_empty() {
-                                        "Academic".to_string()
-                                    } else {
-                                        verdict.category.clone()
-                                    }
-                                ));
+                                let cat = if verdict.category.is_empty() {
+                                    "Academic"
+                                } else {
+                                    &verdict.category
+                                };
+                                lbl.set_text(&format!("✅ Verified Educational • {cat}"));
                             } else {
                                 lbl.set_text(&format!("🚫 Blocked • {}", verdict.reason));
                             }
@@ -264,14 +262,14 @@ fn build_runner_window(gtk_app: &gtk::Application, config: RunnerConfig) {
         });
 
     if initial_is_allowed {
-        builder = builder.with_url(&initial_decision.normalized_url);
+        builder = builder.with_url(initial_decision.normalized_url);
     } else {
         let initial_html = if daemon_locked.get() {
-            daemon_offline_html()
+            daemon_offline_html().to_string()
         } else {
             shield_html_for_decision(&initial_decision, &active_mode_label.borrow())
         };
-        builder = builder.with_html(&initial_html);
+        builder = builder.with_html(initial_html);
     }
 
     match builder.build_gtk(&web_container) {
@@ -346,7 +344,7 @@ fn build_runner_window(gtk_app: &gtk::Application, config: RunnerConfig) {
                     hb_locked.set(true);
                     hb_label.set_text("🔒 Focus Guard Daemon Offline • Browsing Locked");
                     if let Some(wv) = hb_slot.borrow().as_ref() {
-                        let _ = wv.load_html(&daemon_offline_html());
+                        let _ = wv.load_html(daemon_offline_html());
                     }
                 }
             }
@@ -454,7 +452,7 @@ fn install_native_content_filter(wk: &webkit2gtk::WebView) {
         glib::gobject_ffi::g_object_ref(ucm_ptr as *mut _);
 
         let bytes = glib::Bytes::from_owned(filter_json.into_bytes());
-        let bytes_ptr: *const glib::ffi::GBytes = bytes.to_glib_none().0;
+        let bytes_ptr: *mut glib::ffi::GBytes = bytes.to_glib_none().0;
         let ctx = Box::into_raw(Box::new(FilterSaveCtx {
             store,
             ucm: ucm_ptr,
@@ -463,7 +461,7 @@ fn install_native_content_filter(wk: &webkit2gtk::WebView) {
         webkit2gtk_sys::webkit_user_content_filter_store_save(
             store,
             id_cstr.as_ptr(),
-            bytes_ptr.cast_mut(),
+            bytes_ptr,
             std::ptr::null_mut(),
             Some(on_filter_saved),
             ctx as glib::ffi::gpointer,
