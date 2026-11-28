@@ -1,0 +1,22 @@
+[package]
+name = "focus-guard-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "MindSet OS Strict Fail-Closed Focus Guard Engine, Suffix Trie, YouTube Classifier & IPC Protocol"
+
+[dependencies]
+aho-corasick = { workspace = true }
+argon2 = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }

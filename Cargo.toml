@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/focus-guard-core",
     "crates/mindset-core",
     "crates/mindset-sys",
     "crates/mindset-connect-protocol",
@@ -10,11 +11,16 @@ members = [
     "crates/mindset-net",
     "crates/whole_inspector_plugin",
     "services/mindset-focus-guard",
+    "services/focus-guard-daemon",
     "bins/mindset-os",
+    "bins/ms-runner",
     "tests",
 ]
 default-members = [
+    "crates/focus-guard-core",
+    "services/focus-guard-daemon",
     "bins/mindset-os",
+    "bins/ms-runner",
     "tests",
 ]
 
@@ -45,3 +51,9 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 dirs = "6.0"
 async-trait = "0.1"
 env_logger = "0.11"
+aho-corasick = "1.1"
+regex = "1.11"
+toml = "1.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+argon2 = { version = "0.5", features = ["std"] }
+hickory-proto = "0.25"

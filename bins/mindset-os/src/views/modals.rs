@@ -226,6 +226,7 @@ fn render_system_menu<'a>(
             "⚙️  System Preferences",
             Message::OpenWindow(WindowId::Settings)
         ),
+        menu_btn("✨  Replay Onboarding Wizard", Message::RerunOnboarding),
         menu_btn(
             "💿  Install MindSet OS V1.3 to Disk",
             Message::InstallMindSetToDisk
@@ -755,26 +756,26 @@ fn render_power_menu<'a>(palette: ThemePalette) -> Element<'a, Message> {
             button(
                 row![
                     text("🔄").size(13),
-                    text("Restart Workspace")
+                    text("Reboot MindSet OS")
                         .size(12)
                         .color(palette.text_primary),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
             )
-            .on_press(Message::CloseOverlays)
+            .on_press(Message::SystemReboot)
             .style(secondary_button(palette))
             .padding([8, 14])
             .width(Length::Fill),
             button(
                 row![
                     text("⏻").size(13),
-                    text("Shutdown / Exit to Host").size(12).color(Color::WHITE),
+                    text("Power Off Machine").size(12).color(Color::WHITE),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
             )
-            .on_press(Message::CloseOverlays)
+            .on_press(Message::SystemPowerOff)
             .style(danger_button(palette))
             .padding([8, 14])
             .width(Length::Fill),

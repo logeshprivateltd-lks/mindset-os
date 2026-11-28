@@ -1,0 +1,25 @@
+# ==============================================================================
+# MindSet OS — Protect Internal Windows / Host Drives During Live Sessions
+# Prevents udisks2 and desktop file managers from auto-mounting internal
+# NVMe, SATA, SCSI, or VirtIO fixed disks (especially NTFS/BitLocker/EFI).
+# External USB drives and optical media remain plug-and-play.
+# ==============================================================================
+
+SUBSYSTEM!="block", GOTO="mindset_no_automount_end"
+KERNEL!="sd*|nvme*|hd*|vd*|xvd*|mmcblk*", GOTO="mindset_no_automount_end"
+
+# Ignore optical drives and USB-attached removable media
+ENV{ID_CDROM}=="?*", GOTO="mindset_no_automount_end"
+ENV{ID_BUS}=="usb", GOTO="mindset_no_automount_end"
+ATTRS{removable}=="1", GOTO="mindset_no_automount_end"
+
+# Never hide an explicit MindSet Live USB / persistence volume if labeled
+ENV{ID_FS_LABEL}=="MINDSET_DATA|persistence|MINDSET_OS_LIVE", GOTO="mindset_no_automount_end"
+
+# Mark all internal NVMe drives and fixed non-USB disks/partitions hidden from auto-mount
+KERNEL=="nvme*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+ENV{ID_BUS}=="ata|scsi", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+ENV{ID_FS_TYPE}=="ntfs|BitLocker", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+LABEL="mindset_no_automount_end"

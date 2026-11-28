@@ -25,25 +25,36 @@ if command -v systemd-detect-virt >/dev/null 2>&1; then
     VIRT_ENV="$(systemd-detect-virt || echo none)"
 fi
 
-HAS_VULKAN=false
-if command -v vulkaninfo >/dev/null 2>&1 && vulkaninfo --summary >/dev/null 2>&1; then
-    HAS_VULKAN=true
+NOMODESET=0
+if grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
+    NOMODESET=1
 fi
 
-if [ "$VIRT_ENV" != "none" ] && [ "$HAS_VULKAN" = false ]; then
-    echo "[GPU Probe] VM without Vulkan ($VIRT_ENV) -> engaging tuned llvmpipe low-overhead mode"
-    export WGPU_BACKEND="gl"
+if [ "$VIRT_ENV" != "none" ] || [ "$NOMODESET" -eq 1 ]; then
+    echo "[GPU Probe] VM/nomodeset ($VIRT_ENV) -> engaging software tiny-skia framebuffer"
+    export ICED_BACKEND="tiny-skia"
     export LIBGL_ALWAYS_SOFTWARE=1
     export MESA_LOADER_DRIVER_OVERRIDE="llvmpipe"
-    export WGPU_POWER_PREF="low"
     export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
     export MINDSET_LOW_OVERHEAD=1
-elif [ "$HAS_VULKAN" = true ]; then
-    echo "[GPU Probe] Native Vulkan active -> engaging Vulkan hardware acceleration"
-    export WGPU_BACKEND="vulkan"
 else
-    echo "[GPU Probe] Engaging EGL/OpenGL fallback"
-    export WGPU_BACKEND="gl"
+    HW_VULKAN=false
+    if command -v vulkaninfo >/dev/null 2>&1; then
+        VK_OUT="$(vulkaninfo --summary 2>/dev/null || true)"
+        if [ -n "$VK_OUT" ] && ! printf '%s\n' "$VK_OUT" | grep -qiE "llvmpipe|lavapipe|swiftshader|TYPE_CPU"; then
+            HW_VULKAN=true
+        fi
+    fi
+
+    if [ "$HW_VULKAN" = true ]; then
+        echo "[GPU Probe] Hardware Vulkan active -> engaging Vulkan with tiny-skia fallback"
+        export WGPU_BACKEND="vulkan"
+        export ICED_BACKEND="${ICED_BACKEND:-wgpu,tiny-skia}"
+    else
+        echo "[GPU Probe] Engaging OpenGL/EGL with tiny-skia fallback"
+        export WGPU_BACKEND="gl"
+        export ICED_BACKEND="${ICED_BACKEND:-wgpu,tiny-skia}"
+    fi
 fi
 
 if [ "${XDG_SESSION_TYPE:-}" = "x11" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
@@ -82,7 +93,8 @@ while [ "$RESTART_COUNT" -lt "$MAX_RESTARTS" ]; do
     RESTART_COUNT=$((RESTART_COUNT + 1))
 
     if [ "$RESTART_COUNT" -eq 1 ]; then
-        echo "[GPU Recovery] Switching to WGPU_BACKEND=gl + llvmpipe + low overhead"
+        echo "[GPU Recovery] Switching to ICED_BACKEND=tiny-skia + software fallback"
+        export ICED_BACKEND="tiny-skia"
         export WGPU_BACKEND="gl"
         export LIBGL_ALWAYS_SOFTWARE=1
         export MESA_LOADER_DRIVER_OVERRIDE="llvmpipe"

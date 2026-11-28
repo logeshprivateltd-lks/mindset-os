@@ -124,7 +124,7 @@ impl LayaEngine {
         }
     }
 
-    /// Lists locally installed Ollama models via GET /api/tags
+    /// Lists locally installed Ollama models via GET /api/tags (2s strict deadline)
     pub async fn list_local_models(endpoint: Option<&str>) -> Result<Vec<LocalModelInfo>, String> {
         let (host_port, _) = Self::parse_endpoint(endpoint, "/api/tags");
         let mut stream = Self::connect_tcp(&host_port).await?;
@@ -134,18 +134,23 @@ impl LayaEngine {
             host_port
         );
 
-        stream
-            .write_all(request.as_bytes())
-            .await
-            .map_err(|e| format!("Write failed: {}", e))?;
+        let raw_bytes = timeout(Duration::from_millis(2000), async {
+            stream
+                .write_all(request.as_bytes())
+                .await
+                .map_err(|e| format!("Write failed: {}", e))?;
 
-        let mut buf = Vec::new();
-        stream
-            .read_to_end(&mut buf)
-            .await
-            .map_err(|e| format!("Read failed: {}", e))?;
+            let mut buf = Vec::new();
+            stream
+                .read_to_end(&mut buf)
+                .await
+                .map_err(|e| format!("Read failed: {}", e))?;
+            Ok::<Vec<u8>, String>(buf)
+        })
+        .await
+        .map_err(|_| format!("Timed out waiting for Ollama tags at {}", host_port))??;
 
-        let response = String::from_utf8_lossy(&buf);
+        let response = String::from_utf8_lossy(&raw_bytes);
         let body = match response.split_once("\r\n\r\n") {
             Some((_, b)) => b,
             None => return Ok(Vec::new()),
@@ -457,18 +462,29 @@ impl LayaEngine {
 
         let mut reader = BufReader::new(reader_half);
         let mut line = String::new();
+        let mut status_ok = false;
 
-        // 1. Skip HTTP headers until blank line
+        // 1. Parse HTTP status line & skip remaining headers until blank line
+        let mut first_line = true;
         loop {
             line.clear();
-            let bytes_read = reader
-                .read_line(&mut line)
+            let bytes_read = timeout(Duration::from_secs(3), reader.read_line(&mut line))
                 .await
+                .map_err(|_| "Header read timeout from Ollama".to_string())?
                 .map_err(|e| format!("Header read error: {}", e))?;
+
+            if first_line {
+                first_line = false;
+                status_ok = line.contains(" 200 ");
+            }
 
             if bytes_read == 0 || line == "\r\n" || line == "\n" {
                 break;
             }
+        }
+
+        if !status_ok {
+            return Err("Ollama returned non-200 status or model not loaded".to_string());
         }
 
         // 2. Stream chunk-by-chunk and emit Tauri events

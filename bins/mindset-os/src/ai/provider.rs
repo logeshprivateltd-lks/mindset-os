@@ -17,8 +17,16 @@ use crate::storage::db::AiProviderConfigRecord;
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(4))
+        .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(60))
+        .build()
+        .unwrap_or_default()
+});
+
+static FAST_PROBE_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(2))
         .build()
         .unwrap_or_default()
 });
@@ -190,7 +198,7 @@ impl HybridAiEngine {
                 // If cloud failed, proceed to local Ollama fallback
             }
 
-            // 2. Try Local Ollama Streaming
+            // 2. Try Local Ollama Streaming (2s probe + model verification)
             let ollama_success = Self::stream_ollama(
                 &tx,
                 &cancel_worker,
@@ -206,16 +214,20 @@ impl HybridAiEngine {
             }
 
             // Route Ollama unavailability strictly to OS Notification Bus (NEVER chat stream)
-            let _ = tx.send(StreamToken::SystemAlert {
-                severity: "error".to_string(),
-                title: "Maindy Engine Paused".to_string(),
-                body: format!(
-                    "Local model '{}' is unavailable. Using built-in offline study notes; click Retry to reconnect Ollama.",
-                    if active_model.is_empty() { "gemma2:2b" } else { active_model.as_str() }
-                ),
-            });
+            // In Live USB Showcase Demo mode, fall back silently without noisy error banners.
+            let is_live_demo = std::env::var("MINDSET_LIVE_DEMO").as_deref() == Ok("1");
+            if !is_live_demo {
+                let _ = tx.send(StreamToken::SystemAlert {
+                    severity: "error".to_string(),
+                    title: "Maindy Engine Paused".to_string(),
+                    body: format!(
+                        "Local model '{}' is unavailable. Using built-in offline study notes; click Retry to reconnect Ollama.",
+                        if active_model.is_empty() { "gemma2:2b" } else { active_model.as_str() }
+                    ),
+                });
+            }
 
-            // 3. Zero-Failure Offline Study Helper Fallback
+            // 3. Zero-Failure Offline / Showcase Demo Study Helper Fallback
             let fallback_result = OfflineStudyHelper::respond(
                 &last_user_prompt,
                 &style,
@@ -230,7 +242,7 @@ impl HybridAiEngine {
                     break;
                 }
                 let _ = tx.send(StreamToken::Chunk(word.to_string()));
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                tokio::time::sleep(Duration::from_millis(12)).await;
             }
 
             let _ = tx.send(StreamToken::Done);
@@ -247,6 +259,38 @@ impl HybridAiEngine {
         history: &[(String, String)],
         num_ctx: u32,
     ) -> bool {
+        // Fast 2-second pre-flight probe on 127.0.0.1:11434 to check liveness & loaded models
+        let probe_resp = match FAST_PROBE_CLIENT
+            .get("http://127.0.0.1:11434/api/tags")
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r,
+            _ => return false,
+        };
+        let tags_json: serde_json::Value = match probe_resp.json().await {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        let loaded_models: Vec<String> = tags_json
+            .get("models")
+            .and_then(|m| m.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.get("name").and_then(|n| n.as_str()))
+                    .map(|s| s.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if loaded_models.is_empty() {
+            return false;
+        }
+        let target_model = if loaded_models.iter().any(|m| m == model) {
+            model.to_string()
+        } else {
+            loaded_models[0].clone()
+        };
+
         let mut messages = Vec::new();
         if !system_prompt.trim().is_empty() {
             messages.push(serde_json::json!({ "role": "system", "content": system_prompt }));
@@ -256,7 +300,7 @@ impl HybridAiEngine {
         }
 
         let payload = serde_json::json!({
-            "model": model,
+            "model": target_model,
             "messages": messages,
             "stream": true,
             "keep_alive": "2m",

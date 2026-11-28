@@ -1,0 +1,92 @@
+# ==============================================================================
+# MindSet OS Live USB — Debian 13 (Trixie) amd64 Base Package List
+# Minimal plug-and-play Tails-style runtime (NO GNOME, KDE, or bloated DEs)
+# ==============================================================================
+
+# --- 1. Kernel, Live Boot, Seat Management & System Core ---
+linux-image-amd64
+locales
+live-boot
+live-config
+live-config-systemd
+systemd
+systemd-sysv
+libpam-systemd
+sudo
+polkitd
+udev
+e2fsprogs
+util-linux
+dosfstools
+
+# --- 2. Animated Boot Splash ---
+plymouth
+plymouth-themes
+
+# --- 3. Minimal Graphical Stack (X11 + Lightweight WMs / Display Autologin) ---
+xorg
+xinit
+openbox
+x11-xserver-utils
+x11-utils
+xcursor-themes
+xserver-xorg-video-vmware
+xserver-xorg-video-vesa
+xserver-xorg-video-fbdev
+dbus-x11
+dbus-user-session
+labwc
+seatd
+xwayland
+greetd
+
+# --- 4. Bare-Metal Graphics, Vulkan/OpenGL (Iced 0.14.0 / wgpu) & Firmware ---
+mesa-vulkan-drivers
+libgl1-mesa-dri
+vulkan-tools
+libvulkan1
+libgl1
+libegl-mesa0
+libglx-mesa0
+libwayland-client0
+libwayland-cursor0
+libwayland-egl1
+libxkbcommon0
+firmware-linux-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-amd-graphics
+firmware-sof-signed
+
+# --- 5. Networking (reqwest), PipeWire Audio (rodio), Core Libs & Fonts ---
+network-manager
+wpasupplicant
+wireless-regdb
+bluez
+pipewire
+pipewire-pulse
+wireplumber
+pipewire-alsa
+alsa-utils
+ca-certificates
+curl
+libsqlite3-0
+libssl3
+xdg-user-dirs
+xdg-utils
+brightnessctl
+espeak-ng
+fontconfig
+fonts-noto
+fonts-noto-core
+fonts-lohit-taml
+fonts-inter
+
+# --- 6. Focus Guard WebKitGTK 4.1 Runtime, Firewall & Security Confinement ---
+libwebkit2gtk-4.1-0
+libgtk-3-0
+nftables
+dnsutils
+apparmor
+apparmor-utils

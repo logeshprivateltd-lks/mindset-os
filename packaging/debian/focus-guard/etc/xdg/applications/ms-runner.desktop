@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MindSet Focus Browser
+Comment=Hardened Educational WebKitGTK 4.1 Browser (ms-runner)
+Exec=/usr/local/bin/ms-runner %u
+Terminal=false
+NoDisplay=false
+Categories=Education;Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true

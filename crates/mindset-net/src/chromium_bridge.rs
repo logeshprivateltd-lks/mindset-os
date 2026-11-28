@@ -418,7 +418,23 @@ impl ChromiumEngineBridge {
     pub fn spawn_youtube_app() -> Result<String, String> {
         #[cfg(target_os = "linux")]
         {
-            // 1. Try launching registered desktop app launcher
+            // 1. Prefer hardened WebKitGTK 4.1 Focus Guard runtime (`youtube.ms`)
+            for runner in [
+                "/usr/local/bin/ms-runner",
+                "/opt/mindset-os/bin/ms-runner",
+                "ms-runner",
+            ] {
+                if runner == "ms-runner" || std::path::Path::new(runner).exists() {
+                    if let Ok(child) = Command::new(runner).args(["--app", "youtube"]).spawn() {
+                        return Ok(format!(
+                            "Launched Hardened YouTube Study (youtube.ms, PID: {})",
+                            child.id()
+                        ));
+                    }
+                }
+            }
+
+            // 2. Try registered desktop app launcher
             if let Ok(child) = Command::new("gtk-launch").arg("youtube").spawn() {
                 return Ok(format!(
                     "Launched YouTube App via gtk-launch (PID: {})",
@@ -426,36 +442,7 @@ impl ChromiumEngineBridge {
                 ));
             }
 
-            // 2. Direct Chromium standalone app mode with dedicated profile
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home/achiever"));
-            let profile = home.join(".local/share/mindset-os/youtube-app");
-            let _ = fs::create_dir_all(&profile);
-
-            let candidates = [
-                "/usr/bin/chromium",
-                "/usr/bin/google-chrome",
-                "/usr/bin/chromium-browser",
-                "/usr/bin/microsoft-edge",
-                "/usr/bin/brave-browser",
-            ];
-
-            for bin in candidates {
-                if std::path::Path::new(bin).exists() {
-                    let child = Command::new(bin)
-                        .args([
-                            "--app=https://www.youtube.com",
-                            "--class=YouTube",
-                            &format!("--user-data-dir={}", profile.display()),
-                            "--no-first-run",
-                            "--no-default-browser-check",
-                        ])
-                        .spawn()
-                        .map_err(|e| format!("Failed to spawn {bin}: {e}"))?;
-                    return Ok(format!("Spawned YouTube App ({bin}, PID: {})", child.id()));
-                }
-            }
-
-            // Fallback to xdg-open
+            // Fallback to xdg-open (routed to ms-runner.desktop on Debian 13)
             let child = Command::new("xdg-open")
                 .arg("https://www.youtube.com")
                 .spawn()
@@ -558,35 +545,28 @@ impl ChromiumEngineBridge {
 
         #[cfg(target_os = "linux")]
         {
+            // 1. Prefer hardened WebKitGTK 4.1 Focus Guard runtime (`google.ms`)
+            for runner in [
+                "/usr/local/bin/ms-runner",
+                "/opt/mindset-os/bin/ms-runner",
+                "ms-runner",
+            ] {
+                if runner == "ms-runner" || std::path::Path::new(runner).exists() {
+                    if let Ok(child) = Command::new(runner)
+                        .args(["--app", "google", "--url", url])
+                        .spawn()
+                    {
+                        return Ok(format!(
+                            "Launched Hardened MindSet Browser (google.ms, PID: {})",
+                            child.id()
+                        ));
+                    }
+                }
+            }
+
             let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home/achiever"));
             let profile = home.join(".local/share/mindset-os/browser-profile");
             Self::setup_study_bookmarks(&profile);
-
-            let candidates = [
-                "/usr/bin/chromium",
-                "/usr/bin/google-chrome",
-                "/usr/bin/chromium-browser",
-                "/usr/bin/microsoft-edge",
-                "/usr/bin/brave-browser",
-            ];
-
-            for bin in candidates {
-                if std::path::Path::new(bin).exists() {
-                    let child = Command::new(bin)
-                        .args([
-                            &format!("--user-data-dir={}", profile.display()),
-                            "--no-first-run",
-                            "--no-default-browser-check",
-                            url,
-                        ])
-                        .spawn()
-                        .map_err(|e| format!("Failed to spawn {bin}: {e}"))?;
-                    return Ok(format!(
-                        "Launched MindSet Browser ({bin}, PID: {})",
-                        child.id()
-                    ));
-                }
-            }
 
             let child = Command::new("xdg-open")
                 .arg(url)

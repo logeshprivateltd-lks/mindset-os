@@ -532,38 +532,61 @@ impl OfflineStudyHelper {
         match mode {
             MaindyStyle::Thanglish => (
                 format!(
-                    "Super question da {name}!\n\n\
-                    You asked: *\"{prompt}\"*\n\n\
-                    Target Track: **{track}**\n\n\
-                    To explore this deep concept with live step-by-step guidance:\n\
-                    1. **Free Local AI:** Open your terminal and run `ollama run qwen2.5:1.5b` or `ollama serve`.\n\
-                    2. **Free Cloud AI:** Open **Mindset Preferences -> Maindy AI & Keys** and paste a free Gemini or Groq API key.\n\n\
-                    In the meantime, feel free to ask me for any high-yield formulas (Photoelectric effect, Faraday's law, Gauss's law, Ideal gas, Quadratic formula, etc.)!",
+                    "Semma question da {name}! *(Showcase Demo Mode — Instant Offline Tutor)*\n\n\
+                    **Topic:** *{prompt}* ({track})\n\n\
+                    **1. Syllabus Capsule Explanation:**\n\
+                    Concept-a simple-aa paakalam: எந்த formula-vum first-principles logic-la irundhu dhaan varudhu. Direct plugging pannama boundary values & physical meaning check pannunga (e.g., $\\oint E \\cdot dA = Q_{{enc}} / \\varepsilon_0$, $E_{{cell}} = E^\\circ - \\frac{{0.0591}}{{n}}\\log Q$).\n\n\
+                    **2. Feynman Check (Unnaal Explain Panna Mudiyuma?):**\n\
+                    Indha topic-oda main cause-and-effect relationship-a 2 simple lines-la unga friend-ku sollunga. Step skip aana adhu dhaan exam gap!\n\n\
+                    **3. High-Yield Study Tips:**\n\
+                    • First 15 mins concept read, next 10 mins 2 numericals solve pannunga.\n\
+                    • Formula sheet-la units + sign convention mark panni revise pannunga!",
                     name = name,
                     prompt = prompt,
                     track = track
                 ),
                 format!(
-                    "சூப்பர் கேள்வி {name}! நீங்கள் கேட்டது: {prompt}. மேலும் விளக்கங்களுக்கு Ollama அல்லது API சாவியை இணைக்கவும்.",
+                    "செம்ம கேள்வி {name}! கான்செப்ட்டை அடிப்படையிலிருந்து புரிந்து, ஃபெய்ன்மேன் முறையில் இரண்டு வரிகளில் சொல்லி பாருங்கள்.",
+                    name = name
+                ),
+            ),
+            MaindyStyle::Tamil => (
+                format!(
+                    "மிகச் சிறந்த கேள்வி {name}! *(Showcase Demo Mode — நேரடி ஆஃப்லைன் வழிகாட்டி)*\n\n\
+                    **தலைப்பு:** *{prompt}* ({track})\n\n\
+                    **1. பாடக் கருத்து விளக்கம் (Syllabus Capsule):**\n\
+                    அடிப்படை விதி மற்றும் சமன்பாட்டின் பொருளை முதலில் புரிந்து கொள்ளுங்கள். அலகுகள் (SI units) மற்றும் மாறிலிகளைச் சரிபார்த்த பின் கணக்கில் பிரதியிடவும்.\n\n\
+                    **2. ஃபெய்ன்மேன் சோதனை (Feynman Check):**\n\
+                    இந்தக் கருத்தின் மையக் காரணத்தை எளிய தமிழில் இரண்டு வாக்கியங்களில் உங்களுக்கு நீங்களே விளக்கிப் பாருங்கள்.\n\n\
+                    **3. தேர்வு வெற்றித் திட்டம் (Study Tips):**\n\
+                    • 20 நிமிட ஆழ்ந்த வாசிப்பு + 10 நிமிட பயிற்சி வினாக்கள்.\n\
+                    • முக்கிய சூத்திரங்களை அட்டவணைப்படுத்தி தினமும் நினைவுகூரவும்.",
                     name = name,
-                    prompt = prompt
+                    prompt = prompt,
+                    track = track
+                ),
+                format!(
+                    "மிகச் சிறந்த கேள்வி {name}! அடிப்படை விதியை புரிந்து ஃபெய்ன்மேன் முறையில் சுயபரிசோதனை செய்யுங்கள்.",
+                    name = name
                 ),
             ),
             _ => (
                 format!(
-                    "Great question, {name}!\n\n\
-                    Regarding: *\"{prompt}\"*\n\n\
-                    Target Track: **{track}**\n\n\
-                    To get full step-by-step interactive tutoring on this topic:\n\
-                    1. **Local AI (Free & Offline):** Launch `ollama serve` or run `ollama run qwen2.5:1.5b` in terminal.\n\
-                    2. **Cloud AI (BYOK):** Enter a free Google Gemini or Groq API key in **Mindset Preferences -> Maindy AI & Keys**.\n\n\
-                    You can also ask me anytime for exact formulas across Physics, Chemistry, and Mathematics!",
+                    "Great question, {name}! *(Showcase Demo Mode — Instant Offline Mentor)*\n\n\
+                    **Topic:** *{prompt}* ({track})\n\n\
+                    **1. Syllabus Capsule Explanation:**\n\
+                    Start from the conservation law or equilibrium equation rather than rote memorization. Trace how each variable scales, verify SI units, and check limiting cases before solving exam numericals.\n\n\
+                    **2. Feynman Check (Active Verification):**\n\
+                    Without looking at your notes, explain *why* this principle holds in two clear sentences—if any step feels hand-wavy, revisit that exact definition.\n\n\
+                    **3. High-Yield Study Tips:**\n\
+                    • Use a 25-minute Focus Capsule + 5-minute active recall test.\n\
+                    • Write common sign-convention traps next to the boxed formula.",
                     name = name,
                     prompt = prompt,
                     track = track
                 ),
                 format!(
-                    "Great question {name}! Connect Ollama or enter a Cloud API key in Preferences for full interactive chat.",
+                    "Great question {name}! Anchor the core concept from first principles, run a two-sentence Feynman check, and practice two exam numericals.",
                     name = name
                 ),
             ),
@@ -642,5 +665,21 @@ mod tests {
             }
             _ => panic!("Expected ReadDocument"),
         }
+
+        // 4. Showcase Demo Mode responses cover English, Tamil, and Thanglish cleanly
+        let en = OfflineStudyHelper::respond("explain thermodynamics", "en", "Arjun", "Class 12");
+        assert!(en.display_text.contains("Syllabus Capsule Explanation"));
+        assert!(en.display_text.contains("Feynman Check"));
+        assert!(en.display_text.contains("Study Tips"));
+
+        let ta = OfflineStudyHelper::respond("explain wave optics", "ta", "Arjun", "Class 12");
+        assert!(ta.display_text.contains("Syllabus Capsule"));
+        assert!(ta.display_text.contains("Feynman Check"));
+
+        let th =
+            OfflineStudyHelper::respond("explain quantum tunneling", "thanglish", "Arjun", "JEE");
+        assert!(th.display_text.contains("Syllabus Capsule Explanation"));
+        assert!(th.display_text.contains("Feynman Check"));
+        assert!(th.display_text.contains("Study Tips"));
     }
 }

@@ -19,12 +19,13 @@ name = "mindset-shell"
 path = "src/bin/mindset-shell.rs"
 
 [dependencies]
+focus-guard-core = { path = "../../crates/focus-guard-core" }
 mindset-core = { path = "../../crates/mindset-core" }
 mindset-sys = { path = "../../crates/mindset-sys" }
 mindset-intelligence = { path = "../../crates/mindset-intelligence" }
 mindset-motion = { path = "../../crates/mindset-motion" }
 mindset-net = { path = "../../crates/mindset-net" }
-iced = { version = "0.14.0", features = ["wgpu", "tokio", "image", "canvas", "advanced"] }
+iced = { version = "0.14.0", features = ["wgpu", "tiny-skia", "tokio", "image", "canvas", "advanced"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 futures-util = "0.3"
 tokio = { workspace = true }

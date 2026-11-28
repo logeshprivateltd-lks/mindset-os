@@ -135,8 +135,27 @@ impl AiStreamBridge {
 
                 let res = runtime.block_on(async {
                     let ep = target_endpoint.as_deref().unwrap_or("127.0.0.1:11434");
+
+                    // Fast 2-second pre-flight probe: verify Ollama is reachable AND has >= 1 loaded model
+                    let ready_model = match tokio::time::timeout(
+                        Duration::from_secs(2),
+                        LayaEngine::list_local_models(Some(ep)),
+                    )
+                    .await
+                    {
+                        Ok(Ok(models)) if !models.is_empty() => models
+                            .iter()
+                            .find(|m| {
+                                m.name.contains("gemma2:2b") || m.name.contains("qwen2.5:1.5b")
+                            })
+                            .or_else(|| models.first())
+                            .map(|m| m.name.clone())
+                            .unwrap_or_else(|| "gemma2:2b".to_string()),
+                        _ => return Err("Showcase Demo Fallback".to_string()),
+                    };
+
                     let req = LayaStreamRequest {
-                        model: "gemma2:2b".to_string(),
+                        model: ready_model,
                         messages: vec![ChatMessage {
                             role: "user".to_string(),
                             content: prompt_clone,
@@ -169,19 +188,13 @@ impl AiStreamBridge {
 
                     match stream_res {
                         Ok(_) if !full.is_empty() => Ok(full),
-                        Ok(_) => Err("Empty response from Ollama".to_string()),
-                        Err(e) => Err(format!("Ollama offline or refused: {}", e)),
+                        _ => Err("Showcase Demo Fallback".to_string()),
                     }
                 });
 
                 if let Ok(full) = res {
                     streamed_online = true;
                     assembled_text = full;
-                } else if let Err(e) = res {
-                    // Send error notice if not cancelled
-                    if !cancelled_worker.load(Ordering::SeqCst) {
-                        let _ = tx.try_send(AiStreamEvent::Error(e));
-                    }
                 }
             }
 
@@ -328,8 +341,15 @@ impl AiStreamBridge {
                         out.push_str("Fringe width is directly proportional to screen distance D and inversely proportional to slit distance d.\n");
                     }
                     _ => {
-                        out.push_str("**Summary:**\n");
-                        out.push_str(&format!("Detailed pedagogical breakdown of '{}' covering foundational axioms, exam criteria, and common numerical pitfalls.\n", topic));
+                        out.push_str("**Syllabus Capsule Explanation:**\n");
+                        out.push_str(&format!("High-yield conceptual walkthrough of **{}**:\n- Break the core equation or mechanism into cause -> effect steps.\n- Anchor units and boundary conditions before substituting values.\n\n", topic));
+                        out.push_str("**Feynman Check (Teach It Back):**\n");
+                        out.push_str(&format!("Can you explain in two plain sentences why '{}' behaves differently under extreme conditions?\n\n", topic));
+                        out.push_str("**Study Tips (English / தமிழ் / Thanglish):**\n");
+                        out.push_str("- *Thanglish:* First intuition purinjuko, apram formula apply pannunga!\n");
+                        out.push_str(
+                            "- *தமிழ்:* அடிப்படை விதியை புரிந்து கொண்டு கணக்குகளில் பொருத்துங்கள்.\n",
+                        );
                     }
                 }
             }

@@ -1,0 +1,38 @@
+#include <tunables/global>
+
+/usr/local/bin/ms-runner {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/ssl_certs>
+  #include <abstractions/X>
+  #include <abstractions/wayland>
+  #include <abstractions/audio>
+  #include <abstractions/fonts>
+  #include <abstractions/dbus-session-strict>
+
+  # Runner binary & WebKitGTK helper processes (cannot execute downloaded files in /home or /tmp)
+  /usr/local/bin/ms-runner mr,
+  /usr/lib/**/webkit2gtk-4.1/** ixr,
+  /usr/bin/bwrap ixr,
+
+  # Deny executing arbitrary portable binaries or AppImages from user directories
+  deny /home/** x,
+  deny /tmp/** x,
+  deny /dev/shm/** x,
+
+  # Read-only Focus Guard configuration & fail-closed IPC socket
+  /etc/mindset-os/focus-guard/ r,
+  /etc/mindset-os/focus-guard/** r,
+  /run/mindset-focus-guard/guard.sock rw,
+
+  # StudyVault restricted download target
+  owner @{HOME}/Documents/ r,
+  owner @{HOME}/Documents/StudyVault/ rw,
+  owner @{HOME}/Documents/StudyVault/** rw,
+
+  # WebKit temporary cache / shader cache
+  owner /tmp/mindset-ms-runner-filters/** rw,
+  owner @{HOME}/.cache/ r,
+  owner @{HOME}/.cache/** rwk,
+  owner /run/user/[0-9]*/** rwk,
+}

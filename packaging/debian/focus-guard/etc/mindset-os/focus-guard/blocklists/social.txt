@@ -1,0 +1,21 @@
+# Social Media Domains (Suffix Trie matches domain and all *.domain subdomains)
+instagram.com
+cdninstagram.com
+snapchat.com
+sc-cdn.net
+tiktok.com
+tiktokcdn.com
+x.com
+twitter.com
+twimg.com
+reddit.com
+redd.it
+facebook.com
+fbcdn.net
+threads.net
+pinterest.com
+tumblr.com
+discord.com
+discordapp.com
+telegram.org
+web.whatsapp.com

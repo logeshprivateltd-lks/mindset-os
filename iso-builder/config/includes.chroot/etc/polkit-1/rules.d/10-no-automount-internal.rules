@@ -1,0 +1,16 @@
+/* ============================================================================
+ * MindSet OS — Polkit Defense-in-Depth Rule Against Internal Drive Mounting
+ * Denies non-root/non-wheel desktop automount requests on fixed system drives
+ * (NVMe/internal SSD/HDD) so Windows host partitions cannot be mounted accidentally.
+ * ============================================================================ */
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.udisks2.filesystem-mount" ||
+        action.id === "org.freedesktop.udisks2.filesystem-mount-other-seat" ||
+        action.id === "org.freedesktop.udisks2.filesystem-mount-system") {
+        var removable = action.lookup("drive.removable");
+        var bus = action.lookup("drive.connection_bus");
+        if (removable === "false" && bus !== "usb" && !subject.isInGroup("sudo")) {
+            return polkit.Result.NO;
+        }
+    }
+});

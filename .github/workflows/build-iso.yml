@@ -65,6 +65,8 @@ jobs:
                 libssl-dev \
                 libasound2-dev \
                 libudev-dev \
+                libgtk-3-dev \
+                libwebkit2gtk-4.1-dev \
                 libwayland-dev \
                 libx11-dev \
                 libx11-xcb-dev \
@@ -90,18 +92,21 @@ jobs:
               export PATH="/root/.cargo/bin:$PATH"
 
               cargo build --release -p mindset-os --bin mindset-shell --bin mindset-os
-              cargo build --release -p mindset-focus-guard
+              cargo build --release -p mindset-focus-guard -p focus-guard-daemon -p ms-runner
 
-              mkdir -p iso-builder/config/includes.chroot/usr/local/bin
+              mkdir -p iso-builder/config/includes.chroot/usr/local/bin iso-builder/config/includes.chroot/opt/mindset-os/focus-guard
               cp -f target/release/mindset-shell iso-builder/config/includes.chroot/usr/local/bin/mindset-shell
               cp -f target/release/mindset-os iso-builder/config/includes.chroot/usr/local/bin/mindset-os
               cp -f target/release/mindset-focus-guard iso-builder/config/includes.chroot/usr/local/bin/mindset-focus-guard
-              chmod +x iso-builder/config/includes.chroot/usr/local/bin/mindset-*
+              cp -f target/release/focus-guard-daemon iso-builder/config/includes.chroot/usr/local/bin/focus-guard-daemon
+              cp -f target/release/ms-runner iso-builder/config/includes.chroot/usr/local/bin/ms-runner
+              chmod +x iso-builder/config/includes.chroot/usr/local/bin/*
+              cp -rf packaging/debian/focus-guard/* iso-builder/config/includes.chroot/opt/mindset-os/focus-guard/
 
               # Reclaim ~4 GB of target/ intermediate objects before live-build chroot & squashfs
               rm -rf /workspace/target
 
-              find iso-builder -type f \( -name "*.sh" -o -name "*.hook.*" -o -path "*/auto/*" -o -name "mindset-session" -o -name "mindset-x11-session" -o -name "mindset-os-launch" -o -name "mindset-persist-init" -o -name "mindset-browser" -o -name "mindset-setup-ollama" -o -name "autostart" -o -name "*.script" -o -name "*.plymouth" -o -name "*.service" -o -name "*.conf" \) -exec dos2unix -q {} +
+              find iso-builder packaging/debian/focus-guard -type f \( -name "*.sh" -o -name "*.hook.*" -o -path "*/auto/*" -o -path "*/sudoers.d/*" -o -name "*.rules" -o -name "*.list.chroot" -o -name "*.nft" -o -name "*.toml" -o -name "*.txt" -o -name "*.desktop" -o -name ".xinitrc" -o -name ".bash_profile" -o -name "*.xml" -o -name "mindset-session" -o -name "mindset-x11-session" -o -name "mindset-os-launch" -o -name "mindset-persist-init" -o -name "mindset-browser" -o -name "mindset-setup-ollama" -o -name "autostart" -o -name "*.script" -o -name "*.plymouth" -o -name "*.service" -o -name "*.conf" \) -exec dos2unix -q {} +
               cd iso-builder
               chmod +x build-iso.sh build_mindset_iso.sh auto/* config/hooks/live/*
               ./build-iso.sh
@@ -111,14 +116,14 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf
-          ls -lh iso-builder/mindset-os-amd64.hybrid.iso iso-builder/mindset-os-amd64.hybrid.iso.sha256
-          cat iso-builder/mindset-os-amd64.hybrid.iso.sha256
+          ls -lh iso-builder/mindset-os-live-amd64.hybrid.iso iso-builder/mindset-os-live-amd64.hybrid.iso.sha256
+          cat iso-builder/mindset-os-live-amd64.hybrid.iso.sha256
 
           echo "=== Verifying El-Torito Hybrid Boot Catalog ==="
-          xorriso -indev iso-builder/mindset-os-amd64.hybrid.iso -report_el_torito plain
+          xorriso -indev iso-builder/mindset-os-live-amd64.hybrid.iso -report_el_torito plain
 
           echo "=== Verifying ISO Size Under 2.5 GB ==="
-          ISO_BYTES=$(stat -c%s iso-builder/mindset-os-amd64.hybrid.iso)
+          ISO_BYTES=$(stat -c%s iso-builder/mindset-os-live-amd64.hybrid.iso)
           echo "ISO Bytes: $ISO_BYTES"
           if [ "$ISO_BYTES" -gt 2684354560 ]; then
             echo "WARNING: ISO size exceeds 2.5 GB ($ISO_BYTES bytes)"
@@ -136,7 +141,7 @@ jobs:
           timeout 45s qemu-system-x86_64 $ACCEL_FLAG -m 2048 -smp 2 \
             -vga virtio -display none \
             -serial file:iso-builder/qemu-boot.log \
-            -cdrom iso-builder/mindset-os-amd64.hybrid.iso || QEMU_RC=$?
+            -cdrom iso-builder/mindset-os-live-amd64.hybrid.iso || QEMU_RC=$?
           if [ "$QEMU_RC" -ne 0 ] && [ "$QEMU_RC" -ne 124 ]; then
             echo "QEMU smoke boot exited unexpectedly with status $QEMU_RC"
             exit "$QEMU_RC"
@@ -148,8 +153,8 @@ jobs:
         with:
           name: mindset-os-debian13-hybrid-iso
           path: |
-            iso-builder/mindset-os-amd64.hybrid.iso
-            iso-builder/mindset-os-amd64.hybrid.iso.sha256
+            iso-builder/mindset-os-live-amd64.hybrid.iso
+            iso-builder/mindset-os-live-amd64.hybrid.iso.sha256
             iso-builder/build.log
             iso-builder/qemu-boot.log
           retention-days: 14

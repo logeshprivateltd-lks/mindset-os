@@ -4,6 +4,7 @@
 # ==============================================================================
 export XDG_SESSION_TYPE=x11
 export WINIT_UNIX_BACKEND=x11
+export ICED_BACKEND=tiny-skia
 export WGPU_BACKEND=gl
 export LIBGL_ALWAYS_SOFTWARE=1
 export MESA_LOADER_DRIVER_OVERRIDE=llvmpipe

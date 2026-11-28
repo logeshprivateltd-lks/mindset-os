@@ -1,0 +1,16 @@
+# Anti-Bypass Mirrors, Web Proxies & Public DoH Endpoints
+yewtu.be
+invidious.*
+iv.ggtyler.dev
+piped.video
+pipedapi.*
+croxyproxy.com
+proxysite.com
+hide.me
+kproxy.com
+archive.is
+dns.google
+cloudflare-dns.com
+mozilla.cloudflare-dns.com
+dns.quad9.net
+doh.opendns.com

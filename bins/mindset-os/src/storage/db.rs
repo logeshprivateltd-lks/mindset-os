@@ -566,8 +566,15 @@ impl StorageManager {
                 r.get(0)
             })?;
 
+        let is_live_demo = std::env::var("MINDSET_LIVE_DEMO").ok().as_deref() == Some("1");
+
         if count == 0 {
-            let def = UserProfile::default();
+            let mut def = UserProfile::default();
+            if is_live_demo {
+                def.onboarding_completed = true;
+                def.name = "Arjun".to_string();
+                def.current_mock_score = 485;
+            }
             let subjects_json = serde_json::to_string(&def.subjects).unwrap_or_default();
             let weak_json = serde_json::to_string(&def.weak_topics).unwrap_or_default();
             let obs_json = serde_json::to_string(&def.obstacles).unwrap_or_default();
@@ -615,6 +622,60 @@ impl StorageManager {
                     "UPDATE user_profile SET mild_motion_enabled = 0 WHERE id = 1",
                     [],
                 );
+            }
+
+            if is_live_demo {
+                let today_str = Local::now().format("%Y-%m-%d").to_string();
+                let cap_count: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM daily_capsules", [], |r| r.get(0))
+                    .unwrap_or(0);
+                if cap_count == 0 {
+                    let demo_caps = [
+                        (
+                            "demo-cap-physics-1",
+                            "Physics",
+                            "Gauss's Law & Spherical Flux",
+                            40_u32,
+                            120_u32,
+                            "Completed",
+                            "Proof-of-Study",
+                        ),
+                        (
+                            "demo-cap-chem-2",
+                            "Chemistry",
+                            "Electrochemistry — Nernst Equation",
+                            35_u32,
+                            100_u32,
+                            "In Progress",
+                            "Heavy Lift",
+                        ),
+                        (
+                            "demo-cap-physics-3",
+                            "Physics",
+                            "Wave Optics & Huygens Principle",
+                            30_u32,
+                            90_u32,
+                            "Pending",
+                            "Active Practice",
+                        ),
+                        (
+                            "demo-cap-math-4",
+                            "Mathematics",
+                            "Differential Equations in Oscillations",
+                            45_u32,
+                            110_u32,
+                            "Pending",
+                            "Memory Anchor",
+                        ),
+                    ];
+                    for (id, subj, unit, mins, xp, status, stage) in demo_caps {
+                        let _ = conn.execute(
+                            "INSERT OR IGNORE INTO daily_capsules (id, target_date, subject, unit, estimated_minutes, xp_reward, status, stage)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                            params![id, today_str, subj, unit, mins, xp, status, stage],
+                        );
+                    }
+                }
             }
         }
 

@@ -38,8 +38,8 @@ impl BootSplashState {
             is_finished: false,
             elapsed: 0.0,
             duration_secs: BOOT_DURATION_SECS,
-            scale_spring: Spring1D::with_preset(0.88, SpringPreset::FluidPanel),
-            opacity_spring: Spring1D::with_preset(0.0, SpringPreset::SnappyMicro),
+            scale_spring: Spring1D::with_preset(0.92, SpringPreset::FluidPanel),
+            opacity_spring: Spring1D::with_preset(0.35, SpringPreset::SnappyMicro),
             cache: Cache::new(),
         }
     }

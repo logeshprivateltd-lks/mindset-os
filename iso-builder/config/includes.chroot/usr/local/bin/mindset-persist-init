@@ -15,7 +15,14 @@ exec >> "$LOG_FILE" 2>&1
 
 echo "=== MindSet Persistence Init: $(date) ==="
 
-LIVE_HOME="/home/live"
+if id -u user >/dev/null 2>&1; then
+    LIVE_USER="user"
+elif id -u live >/dev/null 2>&1; then
+    LIVE_USER="live"
+else
+    LIVE_USER="user"
+fi
+LIVE_HOME="/home/$LIVE_USER"
 PERSIST_MNT="/var/lib/mindset-data"
 OS_DATA_DIR="$LIVE_HOME/.local/share/mindset-os"
 VAULT_DATA_DIR="$LIVE_HOME/.mindset_data"
@@ -135,8 +142,8 @@ if [ -n "$DATA_DEV" ] && [ -b "$DATA_DEV" ]; then
     fi
 fi
 
-if id -u live >/dev/null 2>&1; then
-    chown -R live:live "$LIVE_HOME/.local" "$VAULT_DATA_DIR" "$LIVE_HOME/.config/mindset-os" "$PERSIST_MNT" 2>/dev/null || true
+if id -u "$LIVE_USER" >/dev/null 2>&1; then
+    chown -R "$LIVE_USER:$LIVE_USER" "$LIVE_HOME/.local" "$VAULT_DATA_DIR" "$LIVE_HOME/.config" "$PERSIST_MNT" 2>/dev/null || true
 fi
 
 exit 0

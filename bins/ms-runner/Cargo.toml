@@ -1,0 +1,29 @@
+[package]
+name = "ms-runner"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "MindSet OS Hardened WebKitGTK 4.1 Runtime for google.ms and youtube.ms"
+
+[[bin]]
+name = "ms-runner"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { workspace = true }
+dirs = { workspace = true }
+focus-guard-core = { path = "../../crates/focus-guard-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gdk = "0.18"
+gio = "0.18"
+glib = "0.18"
+gtk = "0.18"
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+webkit2gtk-sys = { version = "=2.0.2", features = ["v2_24", "v2_38"] }
+wry = { version = "0.57", default-features = false, features = ["os-webview", "x11"] }

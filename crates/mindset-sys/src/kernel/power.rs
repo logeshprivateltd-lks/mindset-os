@@ -109,6 +109,20 @@ impl PowerManager {
         }
     }
 
+    /// Spawns detached `sudo -n /usr/bin/systemctl <poweroff|reboot>` on Linux hardware targets.
+    #[cfg(all(target_os = "linux", not(test)))]
+    fn spawn_linux_power_command(subcommand: &str) {
+        if let Err(e) = std::process::Command::new("sudo")
+            .args(["-n", "/usr/bin/systemctl", subcommand])
+            .spawn()
+        {
+            warn!("Failed to invoke systemctl {}: {}", subcommand, e);
+        }
+    }
+
+    #[cfg(not(all(target_os = "linux", not(test))))]
+    fn spawn_linux_power_command(_subcommand: &str) {}
+
     /// Executes deterministic teardown sequence and native power lifecycle action
     pub async fn execute_power_action(
         action: PowerAction,
@@ -193,10 +207,11 @@ impl PowerManager {
                 })
             }
             PowerAction::Restart => {
+                Self::spawn_linux_power_command("reboot");
                 kernel.bus.publish(KernelEvent::PowerTransition {
                     action: "restart".to_string(),
                     phase: "rebooting".to_string(),
-                    details: Some("Soft reboot scheduled".to_string()),
+                    details: Some("Hardware reboot initiated via systemctl".to_string()),
                 });
                 kernel.bus.publish(KernelEvent::SoftReboot {
                     reason: reason.unwrap_or_else(|| "user_restart".to_string()),
@@ -205,17 +220,41 @@ impl PowerManager {
                 Ok(PowerActionResult {
                     success: true,
                     action: action_str,
-                    message: "MindSet OS soft reboot sequence initiated".to_string(),
+                    message: "MindSet OS hardware reboot sequence initiated".to_string(),
                     timestamp_utc: Utc::now().to_rfc3339(),
                 })
             }
-            PowerAction::Shutdown | PowerAction::ExitToHost => {
+            PowerAction::Shutdown => {
+                Self::spawn_linux_power_command("poweroff");
+                kernel.bus.publish(KernelEvent::PowerTransition {
+                    action: action_str.clone(),
+                    phase: "powering_off".to_string(),
+                    details: Some(
+                        "All kernel subsystems unmounted cleanly for poweroff".to_string(),
+                    ),
+                });
+
+                #[cfg(not(test))]
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(650)).await;
+                    std::process::exit(0);
+                });
+
+                Ok(PowerActionResult {
+                    success: true,
+                    action: action_str,
+                    message: "MindSet OS hardware poweroff initiated cleanly.".to_string(),
+                    timestamp_utc: Utc::now().to_rfc3339(),
+                })
+            }
+            PowerAction::ExitToHost => {
                 kernel.bus.publish(KernelEvent::PowerTransition {
                     action: action_str.clone(),
                     phase: "safe_to_close".to_string(),
                     details: Some("All kernel subsystems unmounted cleanly".to_string()),
                 });
 
+                #[cfg(not(test))]
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(650)).await;
                     std::process::exit(0);

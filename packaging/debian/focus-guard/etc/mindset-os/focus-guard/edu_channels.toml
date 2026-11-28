@@ -1,0 +1,98 @@
+# MindSet OS Curated Educational YouTube Channels (/etc/mindset-os/focus-guard/edu_channels.toml)
+# Stage 3 fast-pass (<2ms) — still scanned by Stage 2 entertainment regexes (vlogs/giveaways blocked).
+
+blocked_channel_ids = [
+    "UC-9-kyTW8ZkZNDHQJ6FgpwQ", # YouTube Music Topic
+    "UCOpNcN46UbXVtpKMrmU4Abg", # YouTube Gaming Topic
+    "UCX6OQ3DkcsbYNE6H8uQQuVA"  # Pure entertainment challenges
+]
+
+[[channels]]
+channel_id = "UC4a-Gbdw7vOaccHmFo40b9g"
+name = "Khan Academy"
+subject = "Mathematics & Science"
+
+[[channels]]
+channel_id = "UCYO_jab_esuFRV4b17AJtAw"
+name = "3Blue1Brown"
+subject = "Mathematics"
+
+[[channels]]
+channel_id = "UCEBb1b_L6zDS3xTUrIALZOw"
+name = "MIT OpenCourseWare"
+subject = "Engineering & Science"
+
+[[channels]]
+channel_id = "UC640y4UvDAlya_WOj5U4pfA"
+name = "NPTEL-NOC IITM"
+subject = "Engineering & Competitive Exams"
+
+[[channels]]
+channel_id = "UCT0s92hGjqLX6p7qY9BBrSA"
+name = "NCERT Official"
+subject = "NCERT Class 1-12"
+
+[[channels]]
+channel_id = "UCiGyWN6DEbnj2alu7iapuKQ"
+name = "Physics Wallah - Alakh Pandey"
+subject = "JEE / NEET / Boards"
+
+[[channels]]
+channel_id = "UCEWpbFLzoYGPfuWUMFPSaoA"
+name = "The Organic Chemistry Tutor"
+subject = "Chemistry, Physics & Calculus"
+
+[[channels]]
+channel_id = "UCX6b17PVsYBQ0ip5gyeme-Q"
+name = "CrashCourse"
+subject = "Science & Humanities"
+
+[[channels]]
+channel_id = "UCHnyfMqiRRG1u-2MsSQLbXA"
+name = "Veritasium"
+subject = "Physics & Engineering"
+
+[[channels]]
+channel_id = "UCoxcjq-8xIDTYp3uz647V5A"
+name = "Numberphile"
+subject = "Mathematics"
+
+[[channels]]
+channel_id = "UC9-y-6csu5WGm29I7JiwpnA"
+name = "Computerphile"
+subject = "Computer Science"
+
+[[channels]]
+channel_id = "UCsBjURrPoezykLs9EqgamOA"
+name = "Fireship"
+subject = "Software Engineering"
+
+[[channels]]
+channel_id = "UCRzYN32xtBf3Yxsx5BvJWJw"
+name = "Vedantu JEE"
+subject = "JEE Prep"
+
+[[channels]]
+channel_id = "UC1n9tD0yK-Q4v-f2N9v7Z3g"
+name = "Unacademy"
+subject = "Competitive Exams"
+
+[[channels]]
+channel_id = "UCoHhuummRZaIVX7bD4t2czg"
+name = "Professor Leonard"
+subject = "University Calculus"
+
+[[channels]]
+channel_id = "UCJihyK0A38SZ6SdJirEdIOw"
+name = "Gate Smashers"
+subject = "CS & GATE"
+
+[[channels]]
+channel_id = "UCtBMpbzA63HsZv-96-4fB0g"
+name = "StatQuest with Josh Starmer"
+subject = "Statistics & ML"
+
+[[channels]]
+channel_id = "UCq0EGvLTyy-LLT1oUSO_0FQ"
+name = "Eddie Woo"
+subject = "Mathematics"

@@ -20,9 +20,17 @@ managed=true
 wifi.scan-rand-mac-address=no
 EOF
 
-for svc in NetworkManager.service seatd.service bluetooth.service greetd.service mindset-persist-init.service qemu-guest-agent.service; do
+for svc in NetworkManager.service seatd.service bluetooth.service getty@tty1.service mindset-persist-init.service mindset-focus-guard.service nftables.service qemu-guest-agent.service; do
     systemctl enable "${svc}" 2>/dev/null || true
 done
+systemctl disable greetd.service 2>/dev/null || true
+systemctl disable systemd-resolved.service 2>/dev/null || true
+systemctl mask systemd-resolved.service 2>/dev/null || true
+
+if [ -x /opt/mindset-os/focus-guard/install.sh ]; then
+    echo "==> [MindSet Hook] Installing OS-Level Focus Guard (DNS, nftables, AppArmor, ms-runner)..."
+    /opt/mindset-os/focus-guard/install.sh || true
+fi
 
 cat << 'EOF' > /etc/os-release
 PRETTY_NAME="MindSet OS V1.3 (by L.K.S)"

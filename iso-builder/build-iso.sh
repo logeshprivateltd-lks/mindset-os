@@ -1,9 +1,11 @@
 #!/bin/bash
 # ==============================================================================
 # MindSet OS — Reproducible Debian 13 ("Trixie") Live ISO Builder
-# Output: mindset-os-amd64.hybrid.iso + mindset-os-amd64.hybrid.iso.sha256
+# Output: mindset-os-live-amd64.hybrid.iso + mindset-os-live-amd64.hybrid.iso.sha256
 # ==============================================================================
 set -euo pipefail
+
+export MKSQUASHFS_OPTIONS="${MKSQUASHFS_OPTIONS:--comp zstd -Xcompression-level 6}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -57,8 +59,11 @@ mkdir -p \
     config/includes.chroot/etc/plymouth \
     config/includes.chroot/usr/share/plymouth/themes/mindset \
     config/includes.chroot/etc/skel/.config/mindset-os/labwc \
+    config/includes.chroot/etc/skel/.config/openbox \
     config/includes.chroot/etc/NetworkManager \
+    config/includes.chroot/etc/polkit-1/rules.d \
     config/includes.chroot/etc/sudoers.d \
+    config/includes.chroot/etc/udev/rules.d \
     config/includes.chroot/etc/systemd/system/getty@tty1.service.d \
     config/includes.chroot/etc/systemd/system/greetd.service.d \
     config/includes.chroot/etc/systemd/system.conf.d
@@ -66,6 +71,7 @@ mkdir -p \
 chmod +x auto/* 2>/dev/null || true
 chmod +x config/hooks/live/* 2>/dev/null || true
 chmod +x config/includes.chroot/usr/local/bin/* 2>/dev/null || true
+chmod +x config/includes.chroot/etc/skel/.xinitrc 2>/dev/null || true
 chmod +x config/includes.chroot/etc/skel/.config/mindset-os/labwc/autostart 2>/dev/null || true
 
 if [ -f "$WORKSPACE_ROOT/assets/wallpaper.jpg" ]; then
@@ -113,9 +119,22 @@ else
     exit 1
 fi
 
-if [ -x "$WORKSPACE_ROOT/target/release/mindset-focus-guard" ]; then
-    cp -f "$WORKSPACE_ROOT/target/release/mindset-focus-guard" config/includes.chroot/usr/local/bin/mindset-focus-guard
-    chmod +x config/includes.chroot/usr/local/bin/mindset-focus-guard
+for extra_bin in focus-guard-daemon ms-runner mindset-focus-guard; do
+    for candidate in "$WORKSPACE_ROOT/target/release/$extra_bin" "$WORKSPACE_ROOT/target/x86_64-unknown-linux-gnu/release/$extra_bin"; do
+        if [ -x "$candidate" ]; then
+            cp -f "$candidate" "config/includes.chroot/usr/local/bin/$extra_bin"
+            chmod +x "config/includes.chroot/usr/local/bin/$extra_bin"
+            break
+        fi
+    done
+done
+
+if [ -d "$WORKSPACE_ROOT/packaging/debian/focus-guard" ]; then
+    echo "[Focus Guard] Staging Debian 13 hardening configs & installer..."
+    mkdir -p config/includes.chroot/opt/mindset-os/focus-guard
+    cp -rf "$WORKSPACE_ROOT/packaging/debian/focus-guard/"* config/includes.chroot/opt/mindset-os/focus-guard/
+    chmod +x config/includes.chroot/opt/mindset-os/focus-guard/install.sh \
+        config/includes.chroot/opt/mindset-os/focus-guard/tests/pentest_bypass.sh 2>/dev/null || true
 fi
 
 # 5. Clean, Configure & Build Hybrid ISO
@@ -125,9 +144,9 @@ lb config
 lb build 2>&1 | tee build.log
 
 # 6. Standardize Filename & Compute SHA-256 Checksum
-TARGET_ISO="mindset-os-amd64.hybrid.iso"
+TARGET_ISO="mindset-os-live-amd64.hybrid.iso"
 FOUND_ISO=""
-for f in mindset-os-amd64.hybrid.iso live-image-amd64.hybrid.iso mindset-os.iso; do
+for f in mindset-os-live-amd64.hybrid.iso mindset-os-amd64.hybrid.iso live-image-amd64.hybrid.iso mindset-os.iso; do
     if [ -f "$f" ]; then
         FOUND_ISO="$f"
         break

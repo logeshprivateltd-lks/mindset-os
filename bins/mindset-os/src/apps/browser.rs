@@ -96,8 +96,8 @@ pub fn view<'a>(
     // ------------------------------------------------------------------------
     let youtube_card = app_launch_card(
         "📺",
-        "YouTube Study (MS OS)",
-        "Native Shorts-free lecture library, rotating search mirrors, and inline notes.",
+        "YouTube Study (youtube.ms)",
+        "Hardened WebKitGTK gatekeeper: Shorts-free, comments removed, educational videos verified.",
         "Open YouTube Study",
         Message::OpenWindow(mindset_core::WindowId::YouTubeStudy),
         Color::from_rgb(0.92, 0.20, 0.20),
@@ -106,8 +106,8 @@ pub fn view<'a>(
 
     let browser_card = app_launch_card(
         "🌐",
-        "MindSet Browser",
-        "Real Chromium with dedicated student profile and academic study bookmarks bar.",
+        "MindSet Browser (google.ms)",
+        "Strict Focus-Guarded WebKitGTK 4.1 browser enforcing academic allowlist & distraction blocks.",
         "Launch Browser ↗",
         Message::LaunchMindSetBrowser(None),
         Color::from_rgb(0.12, 0.48, 0.96),

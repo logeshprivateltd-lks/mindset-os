@@ -1,11 +1,11 @@
 #!/bin/bash
 # ==============================================================================
 # MindSet OS — Local AI (Ollama) Setup & Model Scout Helper
-# Optional setup helper for offline Maindy AI tutoring on bare-metal PC
+# Provisions `gemma2:2b` for both Maindy AI Tutor & Stage 4 Focus Guard Classifier.
 # ==============================================================================
 set -e
 
-echo "=== MindSet OS Local AI Tutor Setup ==="
+echo "=== MindSet OS Local AI & Focus Guard Classifier Setup ==="
 
 if ! which ollama >/dev/null 2>&1; then
     echo "==> Installing Ollama local inference runtime..."
@@ -15,7 +15,7 @@ fi
 echo "==> Starting Ollama service..."
 systemctl enable --now ollama || true
 
-echo "==> Pulling lightweight tutor model (qwen2.5:1.5b)..."
-ollama pull qwen2.5:1.5b || echo "Network unavailable. Model can be pulled later."
+echo "==> Pulling local Focus Guard & Tutor model (gemma2:2b)..."
+ollama pull gemma2:2b || echo "Network unavailable. Model can be pulled later."
 
-echo "==> Local AI Tutor ready for MindSet OS!"
+echo "==> Local AI ready for MindSet OS!"

@@ -1,0 +1,25 @@
+[Unit]
+Description=MindSet OS Fail-Closed Focus Guard Daemon (DNS Proxy, IPC & YouTube AI Classifier)
+Documentation=https://github.com/logeshprivateltd-lks/mindset-os
+After=local-fs.target nftables.service
+Wants=nftables.service
+ConditionPathExists=/usr/local/bin/focus-guard-daemon
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/local/bin/focus-guard-daemon --config /etc/mindset-os/focus-guard/policy.toml
+Restart=always
+RestartSec=1
+RuntimeDirectory=mindset-focus-guard
+RuntimeDirectoryMode=0755
+StateDirectory=mindset-focus-guard
+LogsDirectory=mindset-focus-guard
+ReadOnlyPaths=/etc/mindset-os/focus-guard
+ProtectHome=read-only
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

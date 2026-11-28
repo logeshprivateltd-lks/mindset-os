@@ -1,0 +1,70 @@
+# MindSet OS Focus Guard Master Policy (/etc/mindset-os/focus-guard/policy.toml)
+# Owned by root:root (mode 0644) — tamper-resistant student configuration.
+
+# Enforcement modes:
+# - "strict_blacklist": Blocks all social media, OTT, gaming, gossip & anti-bypass mirrors.
+# - "academic_allowlist_only": Ultra-strict exam mode allowing ONLY Google Search + curated domains + educational YouTube.
+mode = "strict_blacklist"
+
+# Configurable toggles
+block_messaging_apps = true
+block_chess_and_board_games = true
+block_youtube_subscriptions = false
+
+# Local DNS Filtering Forwarder (daemon binds both :5353 & :53; nftables drops external 53/853/QUIC/DoH)
+dns_listen_addr = "127.0.0.1:5353"
+upstream_dns_addr = "1.1.1.3:53"
+
+# Unix domain socket for fail-closed policy & YouTube gatekeeper IPC
+socket_path = "/run/mindset-focus-guard/guard.sock"
+
+# Blocklists directory, curated YouTube channels, SQLite cache, events log & Argon2id Mentor PIN hash
+blocklists_dir = "/etc/mindset-os/focus-guard/blocklists"
+edu_channels_path = "/etc/mindset-os/focus-guard/edu_channels.toml"
+events_log_path = "/var/log/mindset-focus-guard/events.jsonl"
+cache_db_path = "/var/lib/mindset-focus-guard/cache.db"
+mentor_pin_hash_path = "/etc/mindset-os/focus-guard/lock.hash"
+
+# Local Fail-Closed Ollama AI Classifier (Stage 4 for ambiguous YouTube videos)
+ollama_host = "http://127.0.0.1:11434"
+ollama_model = "gemma2:2b"
+ollama_timeout_ms = 3500
+ai_confidence_threshold = 0.80
+cache_ttl_days = 7
+
+# Ultra-Strict Exam Mode domain allowlist (used when mode = "academic_allowlist_only")
+academic_allowlist = [
+    "google.com",
+    "scholar.google.com",
+    "gstatic.com",
+    "googleapis.com",
+    "ncert.nic.in",
+    "wikipedia.org",
+    "wikimedia.org",
+    "khanacademy.org",
+    "kastatic.org",
+    "libretexts.org",
+    "mit.edu",
+    "ocw.mit.edu",
+    "nptel.ac.in",
+    "arxiv.org",
+    "desmos.com",
+    "wolframalpha.com",
+    "geeksforgeeks.org",
+    "doc.rust-lang.org",
+    "docs.rs",
+    "github.com",
+    "githubusercontent.com",
+    "stackoverflow.com",
+    "byjus.com",
+    "toppr.com",
+    "vedantu.com",
+    "physicswallah.live",
+    "pw.live",
+    "youtube.com",
+    "youtu.be",
+    "googlevideo.com",
+    "ytimg.com",
+    "ggpht.com",
+    "youtube-nocookie.com"
+]

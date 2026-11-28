@@ -1,0 +1,21 @@
+# MindSet OS Focus Guard — Tamper Resistance Sudoers Policy
+# Restricts standard student user (`user` / `live`) from stopping Focus Guard,
+# altering nftables firewall, installing alternate browsers via apt, or altering chattr flags.
+
+Cmnd_Alias FOCUS_GUARD_TAMPER = \
+    /usr/bin/systemctl stop mindset-focus-guard*, \
+    /usr/bin/systemctl disable mindset-focus-guard*, \
+    /usr/bin/systemctl mask mindset-focus-guard*, \
+    /usr/bin/systemctl kill mindset-focus-guard*, \
+    /usr/bin/systemctl edit mindset-focus-guard*, \
+    /usr/bin/systemctl stop nftables*, \
+    /usr/bin/systemctl disable nftables*, \
+    /usr/sbin/nft*, \
+    /usr/sbin/iptables*, \
+    /usr/sbin/ip6tables*, \
+    /usr/bin/apt*, \
+    /usr/bin/dpkg*, \
+    /usr/bin/chattr*
+
+user ALL=(ALL) !FOCUS_GUARD_TAMPER
+live ALL=(ALL) !FOCUS_GUARD_TAMPER

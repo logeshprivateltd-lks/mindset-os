@@ -48,6 +48,7 @@ if command -v systemd-detect-virt >/dev/null 2>&1; then
 fi
 
 if [ "$VIRT_ENV" != "none" ]; then
+    export ICED_BACKEND=tiny-skia
     export WLR_NO_HARDWARE_CURSORS=1
     export WLR_DRM_NO_ATOMIC=1
     export WLR_RENDERER=pixman

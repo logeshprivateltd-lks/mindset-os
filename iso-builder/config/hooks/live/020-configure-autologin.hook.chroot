@@ -1,60 +1,56 @@
 #!/bin/sh
 # ==============================================================================
 # MindSet OS Live Hook: 020-configure-autologin.hook.chroot
-# Provisions default 'live' student user with hardware groups & greetd Wayland
-# autologin directly into /usr/local/bin/mindset-session (never depends on agreety).
+# Provisions default Debian live 'user' with hardware groups, passwordless sudo,
+# /etc/skel sync (.bash_profile, .xinitrc, openbox/rc.xml), and enables TTY1
+# systemd autologin via getty@tty1.service.d/autologin.conf.
 # ==============================================================================
 set -e
 
-echo "==> [MindSet Hook] Provisioning 'live' user & direct Wayland autologin..."
+echo "==> [MindSet Hook] Configuring passwordless TTY1 autologin for 'user'..."
 
-if ! id -u live >/dev/null 2>&1; then
-    useradd -m -s /bin/bash -c "MindSet Live Student" live
+if ! id -u user >/dev/null 2>&1; then
+    useradd -m -s /bin/bash -c "MindSet Live User" user
 fi
 
-echo "live:mindset" | chpasswd
+echo "user:live" | chpasswd
 
-for grp in video audio input seat netdev sudo render plugdev; do
+# Student user is kept OUT of the `sudo` group for Focus Guard tamper resistance.
+# Passwordless hardware poweroff/reboot is scoped strictly via /etc/sudoers.d/mindset-power.
+for grp in video audio input seat netdev render plugdev; do
     if getent group "$grp" >/dev/null 2>&1; then
-        usermod -aG "$grp" live || true
+        usermod -aG "$grp" user || true
     fi
 done
+deluser user sudo 2>/dev/null || gpasswd -d user sudo 2>/dev/null || true
 
 mkdir -p /etc/sudoers.d
-echo "live ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/01-live-nopasswd
-chmod 0440 /etc/sudoers.d/01-live-nopasswd
-
-# Sync skel labwc config into /home/live
-if [ -d /etc/skel ]; then
-    cp -rT /etc/skel /home/live/
+rm -f /etc/sudoers.d/01-live-nopasswd /etc/sudoers.d/01-user-nopasswd 2>/dev/null || true
+if [ -f /etc/sudoers.d/mindset-power ]; then
+    chown root:root /etc/sudoers.d/mindset-power
+    chmod 0440 /etc/sudoers.d/mindset-power
 fi
 
-mkdir -p /home/live/.local/share/mindset-os/vault \
-    /home/live/.local/share/mindset-os/capsules \
-    /home/live/.mindset_data \
+# Sync /etc/skel (.bash_profile, .xinitrc, .config/openbox/rc.xml) into /home/user
+if [ -d /etc/skel ]; then
+    cp -aT /etc/skel /home/user/
+fi
+
+mkdir -p \
+    /home/user/.local/share/mindset-os/vault \
+    /home/user/.local/share/mindset-os/capsules \
+    /home/user/.mindset_data \
     /var/lib/mindset-data
-chmod +x /home/live/.config/mindset-os/labwc/autostart 2>/dev/null || true
-chmod +x /etc/skel/.config/mindset-os/labwc/autostart 2>/dev/null || true
-chown -R live:live /home/live
 
-# Ensure greetd launches mindset-session directly on both initial & default sessions
-# so a session restart or unclean poweroff never triggers 'agreety: not found'.
-mkdir -p /etc/greetd
-cat << 'EOF' > /etc/greetd/config.toml
-[terminal]
-vt = 1
+chmod 0755 /home/user/.xinitrc /etc/skel/.xinitrc 2>/dev/null || true
+chmod 0644 /home/user/.bash_profile /etc/skel/.bash_profile 2>/dev/null || true
+chown -R user:user /home/user
 
-[default_session]
-command = "/usr/local/bin/mindset-session"
-user = "live"
-
-[initial_session]
-command = "/usr/local/bin/mindset-session"
-user = "live"
-EOF
-
-systemctl enable greetd.service 2>/dev/null || true
+# Ensure getty@tty1 runs the autologin.conf drop-in directly and never collides with greetd
+systemctl unmask getty@tty1.service 2>/dev/null || true
+systemctl enable getty@tty1.service 2>/dev/null || true
+systemctl disable greetd.service 2>/dev/null || true
+systemctl mask greetd.service 2>/dev/null || true
 systemctl enable mindset-persist-init.service 2>/dev/null || true
-systemctl mask getty@tty1.service 2>/dev/null || true
 
-echo "==> [MindSet Hook] 'live' direct Wayland autologin configured."
+echo "==> [MindSet Hook] TTY1 autologin -> startx -> Openbox -> mindset-os configured."

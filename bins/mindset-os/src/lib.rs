@@ -37,6 +37,65 @@ pub struct LaunchOptions {
     pub smoke_frames: Option<u32>,
 }
 
+/// Returns `true` when DMI strings match common hypervisors whose Linux X11/Openbox
+/// stacks often suffer from software Vulkan (`lavapipe`) or OpenGL black swapchains.
+pub fn is_vm_dmi_marker(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "virtualbox",
+        "innotek",
+        "oracle",
+        "qemu",
+        "kvm",
+        "vmware",
+        "bochs",
+        "hyper-v",
+        "microsoft corporation",
+        "xen",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+/// Configures `ICED_BACKEND` before `iced::application` initializes graphics surfaces.
+/// On Linux virtual machines (or `nomodeset`), defaults `ICED_BACKEND=tiny-skia` unless
+/// `ICED_BACKEND` or `MINDSET_FORCE_GPU=1` is already explicitly provided, preventing
+/// VirtualBox black screens caused by Mesa `lavapipe`/`llvmpipe` swapchain failures.
+pub fn configure_runtime_graphics_backend() {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("ICED_BACKEND").is_some()
+            || std::env::var("MINDSET_FORCE_GPU").as_deref() == Ok("1")
+        {
+            return;
+        }
+
+        let dmi_paths = [
+            "/sys/class/dmi/id/product_name",
+            "/sys/class/dmi/id/sys_vendor",
+            "/sys/class/dmi/id/board_vendor",
+        ];
+        let in_vm = dmi_paths
+            .iter()
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .any(|contents| is_vm_dmi_marker(&contents));
+
+        let nomodeset = std::fs::read_to_string("/proc/cmdline")
+            .map(|cmd| cmd.split_whitespace().any(|tok| tok == "nomodeset"))
+            .unwrap_or(false);
+
+        if in_vm || nomodeset {
+            std::env::set_var("ICED_BACKEND", "tiny-skia");
+            if std::env::var_os("MINDSET_LOW_OVERHEAD").is_none() {
+                std::env::set_var("MINDSET_LOW_OVERHEAD", "1");
+            }
+            eprintln!(
+                "[MindSet Boot] Detected VM/nomodeset (vm={in_vm}, nomodeset={nomodeset}) -> ICED_BACKEND=tiny-skia"
+            );
+        }
+    }
+}
+
 impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
@@ -53,6 +112,7 @@ impl Default for LaunchOptions {
 
 impl LaunchOptions {
     pub fn from_env() -> Self {
+        configure_runtime_graphics_backend();
         let args: Vec<String> = std::env::args().collect();
         Self::parse_args(&args[1..])
     }
@@ -493,6 +553,8 @@ pub struct MindSetApp {
     pub active_capsule_phase: usize,
     pub capsule_hint_open: bool,
     pub pending_destructive_action: Option<ai::maindy_system_bridge::MaindyOsAction>,
+    pub last_focus_guard_event_ts: Option<chrono::DateTime<chrono::Utc>>,
+    pub focus_guard_trie: focus_guard_core::DomainSuffixTrie,
 }
 
 impl Default for MindSetApp {
@@ -570,11 +632,19 @@ impl MindSetApp {
             }
             core.exam_plan = saved_plan;
         }
+        let is_live_demo = std::env::var("MINDSET_LIVE_DEMO").as_deref() == Ok("1");
         if profile.onboarding_completed {
-            core.today = mindset_core::TodayState::fresh_for_student(
-                profile.weekday_study_hours,
-                &profile.target_label,
-            );
+            core.today = if is_live_demo {
+                mindset_core::TodayState::demo_preview()
+            } else {
+                mindset_core::TodayState::fresh_for_student(
+                    profile.weekday_study_hours,
+                    &profile.target_label,
+                )
+            };
+        }
+        if is_live_demo {
+            let _ = core.odyssey.complete_stage_with_score("phy-101", 94);
         }
         let saved_layouts = storage.load_widget_layouts();
         let i18n = i18n::I18n::new(i18n::AppLanguage::from_code(&profile.language_code));
@@ -603,7 +673,23 @@ impl MindSetApp {
         if bench_dir.exists() {
             let _ = mcq_generator.load_benchmarks(bench_dir);
         }
-        let study_capsules = ai::MaindySystemBridge::load_saved_capsules();
+        let mut study_capsules = ai::MaindySystemBridge::load_saved_capsules();
+        if is_live_demo && study_capsules.is_empty() {
+            let cap1 = ai::MaindySystemBridge::build_capsule(
+                "Gauss's Law & Spherical Flux",
+                Some("Physics"),
+                35,
+            );
+            let cap2 = ai::MaindySystemBridge::build_capsule(
+                "Electrochemistry — Nernst Equation",
+                Some("Chemistry"),
+                30,
+            );
+            let _ = ai::MaindySystemBridge::save_capsule(&cap1);
+            let _ = ai::MaindySystemBridge::save_capsule(&cap2);
+            study_capsules.push(cap1);
+            study_capsules.push(cap2);
+        }
         let active_capsule_id = study_capsules.first().map(|c| c.id.clone());
         for (w_id_str, layout) in saved_layouts {
             let id = match w_id_str.as_str() {
@@ -746,7 +832,39 @@ impl MindSetApp {
             active_capsule_phase: 0,
             capsule_hint_open: false,
             pending_destructive_action: None,
+            last_focus_guard_event_ts: None,
+            focus_guard_trie: focus_guard_core::DomainSuffixTrie::from_policy(
+                &focus_guard_core::PolicyConfig::default(),
+            ),
         }
+    }
+
+    /// Polls Focus Guard daemon events & emits alerts strictly via OS Notification Bus + Focus Stats
+    /// (NEVER writing Focus Guard warnings or blocks into Maindy AI Tutor chat).
+    fn poll_focus_guard_events(&mut self) {
+        let log_path = std::path::Path::new(focus_guard_core::FOCUS_GUARD_EVENTS_LOG);
+        if !log_path.exists() {
+            return;
+        }
+        let recent = focus_guard_core::read_recent_events_jsonl(log_path, 16);
+        let mut newest = self.last_focus_guard_event_ts;
+        for ev in recent {
+            if ev.allowed {
+                continue;
+            }
+            if newest.is_some_and(|last| ev.timestamp_utc <= last) {
+                continue;
+            }
+            self.core.mindful_guard.intercept(&ev.target);
+            self.core.toast_queue.warning(
+                "Focus Guard Shield",
+                format!("Blocked {}: {}", ev.category, ev.target),
+                None,
+                None,
+            );
+            newest = Some(ev.timestamp_utc);
+        }
+        self.last_focus_guard_event_ts = newest;
     }
 
     pub fn new() -> (Self, Task<Message>) {
@@ -1114,27 +1232,46 @@ impl MindSetApp {
                             .load_recent_messages(&self.active_thread_id, 30);
                     }
                     mindset_intelligence::agent_tools::SystemControlAction::OpenBrowserUrl(url) => {
-                        match mindset_net::ChromiumEngineBridge::spawn_mindset_browser(Some(&url)) {
-                            Ok(msg) => {
-                                let reply = format!(
-                                    "🌐 Launched MindSet Browser to destination `{url}` ({msg})"
-                                );
-                                self.storage.save_message(
-                                    &self.active_thread_id,
-                                    "assistant",
-                                    &reply,
-                                );
-                                self.active_messages = self
-                                    .storage
-                                    .load_recent_messages(&self.active_thread_id, 30);
-                            }
-                            Err(e) => {
-                                self.core.toast_queue.warning(
-                                    "Browser Launch Unavailable",
-                                    format!("Could not open `{url}`: {e}"),
-                                    Some("Open Settings"),
-                                    Some(mindset_core::NotificationAction::OpenSettings),
-                                );
+                        let decision = focus_guard_core::decide_navigation_policy(
+                            &url,
+                            focus_guard_core::RunnerAppMode::Google,
+                            &focus_guard_core::PolicyConfig::default(),
+                            &self.focus_guard_trie,
+                            &focus_guard_core::SearchQueryFilter::new(),
+                        );
+                        if !decision.allowed {
+                            self.core.mindful_guard.intercept(&url);
+                            self.core.toast_queue.warning(
+                                "Focus Guard Shield",
+                                decision.reason,
+                                None,
+                                None,
+                            );
+                        } else {
+                            match mindset_net::ChromiumEngineBridge::spawn_mindset_browser(Some(
+                                &url,
+                            )) {
+                                Ok(msg) => {
+                                    let reply = format!(
+                                        "🌐 Launched MindSet Browser to destination `{url}` ({msg})"
+                                    );
+                                    self.storage.save_message(
+                                        &self.active_thread_id,
+                                        "assistant",
+                                        &reply,
+                                    );
+                                    self.active_messages = self
+                                        .storage
+                                        .load_recent_messages(&self.active_thread_id, 30);
+                                }
+                                Err(e) => {
+                                    self.core.toast_queue.warning(
+                                        "Browser Launch Unavailable",
+                                        format!("Could not open `{url}`: {e}"),
+                                        Some("Open Settings"),
+                                        Some(mindset_core::NotificationAction::OpenSettings),
+                                    );
+                                }
                             }
                         }
                     }
@@ -1528,6 +1665,7 @@ impl MindSetApp {
             }
             Message::SysinfoTick => {
                 self.sysinfo.refresh();
+                self.poll_focus_guard_events();
                 if self.sysinfo.metrics.ollama_detected {
                     self.system.ollama_status = system::OllamaStatus::Online;
                 } else if self.is_generating {
@@ -1930,14 +2068,14 @@ impl MindSetApp {
                 self.collapse_island();
                 #[cfg(target_os = "linux")]
                 {
-                    let _ = std::process::Command::new("systemctl")
-                        .arg("reboot")
+                    let _ = std::process::Command::new("sudo")
+                        .args(["-n", "/usr/bin/systemctl", "reboot"])
                         .spawn();
                 }
                 self.boot_splash = shell::boot_splash::BootSplashState::new();
                 self.core.toast_queue.push(
                     "System Reboot Initiated",
-                    "Restarting MindSet OS shell cleanly.",
+                    "Restarting MindSet OS cleanly via systemd.",
                     "🔄",
                 );
             }
@@ -1946,8 +2084,8 @@ impl MindSetApp {
                 self.core.wm.close_overlays();
                 #[cfg(target_os = "linux")]
                 {
-                    let _ = std::process::Command::new("systemctl")
-                        .arg("poweroff")
+                    let _ = std::process::Command::new("sudo")
+                        .args(["-n", "/usr/bin/systemctl", "poweroff"])
                         .spawn();
                 }
                 return iced::exit();
@@ -3856,7 +3994,7 @@ impl MindSetApp {
                     }
                 });
                 self.browser_status_note =
-                    Some("Spawning real MindSet Browser (Chromium)...".to_string());
+                    Some("Spawning MindSet Browser (google.ms / ms-runner)...".to_string());
                 return Task::perform(
                     async move {
                         mindset_net::ChromiumEngineBridge::spawn_mindset_browser(target.as_deref())
@@ -6047,5 +6185,16 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_vm_dmi_marker_detection_engages_software_backend() {
+        assert!(is_vm_dmi_marker("VirtualBox"));
+        assert!(is_vm_dmi_marker("innotek GmbH"));
+        assert!(is_vm_dmi_marker("Oracle Corporation"));
+        assert!(is_vm_dmi_marker("QEMU Standard PC (Q35 + ICH9, 2009)"));
+        assert!(is_vm_dmi_marker("VMware Virtual Platform"));
+        assert!(!is_vm_dmi_marker("Lenovo ThinkPad X1 Carbon"));
+        assert!(!is_vm_dmi_marker("ASUSTeK COMPUTER INC."));
     }
 }

@@ -30,7 +30,7 @@ pub enum StreamToken {
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
+        .connect_timeout(Duration::from_secs(2))
         .build()
         .unwrap_or_default()
 });
