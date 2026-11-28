@@ -171,7 +171,6 @@ pub fn send_ipc_unix_blocking(
         .map_err(|e| format!("IPC write error: {e}"))?;
     stream
         .flush()
-        .await_noop_or_ok()
         .map_err(|e| format!("IPC flush error: {e}"))?;
 
     let mut reader = BufReader::new(stream);
@@ -183,18 +182,6 @@ pub fn send_ipc_unix_blocking(
         return Err("Daemon closed IPC connection".to_string());
     }
     serde_json::from_str::<IpcResponse>(line.trim()).map_err(|e| format!("IPC decode error: {e}"))
-}
-
-#[cfg(unix)]
-trait SyncFlushHelper {
-    fn await_noop_or_ok(&mut self) -> std::io::Result<()>;
-}
-
-#[cfg(unix)]
-impl<W: Write> SyncFlushHelper for W {
-    fn await_noop_or_ok(&mut self) -> std::io::Result<()> {
-        self.flush()
-    }
 }
 
 /// Non-Unix fallback stub returning explicit unavailable error (fail-closed).

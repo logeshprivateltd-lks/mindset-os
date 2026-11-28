@@ -108,7 +108,7 @@ jobs:
 
               find iso-builder packaging/debian/focus-guard -type f \( -name "*.sh" -o -name "*.hook.*" -o -path "*/auto/*" -o -path "*/sudoers.d/*" -o -name "*.rules" -o -name "*.list.chroot" -o -name "*.nft" -o -name "*.toml" -o -name "*.txt" -o -name "*.desktop" -o -name ".xinitrc" -o -name ".bash_profile" -o -name "*.xml" -o -name "mindset-session" -o -name "mindset-x11-session" -o -name "mindset-os-launch" -o -name "mindset-persist-init" -o -name "mindset-browser" -o -name "mindset-setup-ollama" -o -name "autostart" -o -name "*.script" -o -name "*.plymouth" -o -name "*.service" -o -name "*.conf" \) -exec dos2unix -q {} +
               cd iso-builder
-              chmod +x build-iso.sh build_mindset_iso.sh auto/* config/hooks/live/*
+              chmod +x build-iso.sh build-live-iso.sh auto/* config/hooks/live/*
               ./build-iso.sh
             '
 

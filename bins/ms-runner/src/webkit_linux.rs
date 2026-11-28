@@ -13,7 +13,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use gdk::ModifierType;
@@ -25,8 +24,8 @@ use webkit2gtk::{ContextMenuAction, ContextMenuExt, ContextMenuItemExt, Settings
 use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 use focus_guard_core::{
-    build_webkit_content_filter_json, daemon_offline_html, send_ipc_unix_blocking, IpcRequest,
-    RunnerAppMode, GOOGLE_DOCUMENT_START_JS, YOUTUBE_DOCUMENT_START_JS,
+    build_webkit_content_filter_json, daemon_offline_html, send_ipc_unix_blocking, RunnerAppMode,
+    GOOGLE_DOCUMENT_START_JS, YOUTUBE_DOCUMENT_START_JS,
 };
 
 use crate::core_logic::{
@@ -389,16 +388,13 @@ fn apply_webkit_security_hardening(wk: &webkit2gtk::WebView, app_mode: RunnerApp
                     | ContextMenuAction::DownloadVideoToDisk
                     | ContextMenuAction::DownloadAudioToDisk
             );
-            let strip_by_title = item
-                .downcast_ref::<gtk::MenuItem>()
-                .and_then(|mi| mi.label())
-                .is_some_and(|lbl| {
-                    let lower = lbl.to_ascii_lowercase();
-                    lower.contains("inspect")
-                        || lower.contains("source")
-                        || lower.contains("new window")
-                });
-            if strip_by_action || strip_by_title {
+            let strip_by_action_name = item.gaction().is_some_and(|act| {
+                let lower = act.name().to_ascii_lowercase();
+                lower.contains("inspect")
+                    || lower.contains("source")
+                    || lower.contains("new-window")
+            });
+            if strip_by_action || strip_by_action_name {
                 menu.remove(&item);
             }
         }
@@ -466,7 +462,7 @@ fn install_native_content_filter(wk: &webkit2gtk::WebView) {
         webkit2gtk_sys::webkit_user_content_filter_store_save(
             store,
             id_cstr.as_ptr(),
-            bytes.to_glib_none().0,
+            bytes.to_glib_none().0.cast_mut(),
             std::ptr::null_mut(),
             Some(on_filter_saved),
             ctx as glib::ffi::gpointer,
