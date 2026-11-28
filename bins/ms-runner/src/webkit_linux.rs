@@ -454,6 +454,7 @@ fn install_native_content_filter(wk: &webkit2gtk::WebView) {
         glib::gobject_ffi::g_object_ref(ucm_ptr as *mut _);
 
         let bytes = glib::Bytes::from_owned(filter_json.into_bytes());
+        let bytes_ptr: *const glib::ffi::GBytes = bytes.to_glib_none().0;
         let ctx = Box::into_raw(Box::new(FilterSaveCtx {
             store,
             ucm: ucm_ptr,
@@ -462,7 +463,7 @@ fn install_native_content_filter(wk: &webkit2gtk::WebView) {
         webkit2gtk_sys::webkit_user_content_filter_store_save(
             store,
             id_cstr.as_ptr(),
-            bytes.to_glib_none().0.cast_mut(),
+            bytes_ptr.cast_mut(),
             std::ptr::null_mut(),
             Some(on_filter_saved),
             ctx as glib::ffi::gpointer,
