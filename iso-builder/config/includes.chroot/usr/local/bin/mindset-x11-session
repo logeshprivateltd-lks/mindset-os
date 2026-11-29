@@ -18,9 +18,38 @@ if command -v pipewire >/dev/null 2>&1 && ! pgrep -x pipewire >/dev/null 2>&1; t
     command -v pipewire-pulse >/dev/null 2>&1 && pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &
 fi
 
+if command -v xsetroot >/dev/null 2>&1; then
+    xsetroot -solid "#090b12" -cursor_name left_ptr >/dev/null 2>&1 || true
+fi
+
+OPENBOX_CFG="$HOME/.config/openbox/rc.xml"
+if [ ! -f "$OPENBOX_CFG" ] && [ -f "/etc/skel/.config/openbox/rc.xml" ]; then
+    mkdir -p "$HOME/.config/openbox"
+    cp -f "/etc/skel/.config/openbox/rc.xml" "$OPENBOX_CFG"
+fi
+
 if command -v openbox >/dev/null 2>&1; then
-    openbox >/tmp/openbox.log 2>&1 &
+    if [ -f "$OPENBOX_CFG" ]; then
+        openbox --config-file "$OPENBOX_CFG" >/tmp/openbox.log 2>&1 &
+    else
+        openbox >/tmp/openbox.log 2>&1 &
+    fi
     sleep 0.3
 fi
 
-exec /usr/local/bin/mindset-os-launch
+PICOM_CFG="$HOME/.config/picom/picom.conf"
+if [ ! -f "$PICOM_CFG" ] && [ -f "/etc/skel/.config/picom/picom.conf" ]; then
+    mkdir -p "$HOME/.config/picom"
+    cp -f "/etc/skel/.config/picom/picom.conf" "$PICOM_CFG"
+fi
+
+if command -v picom >/dev/null 2>&1; then
+    if [ -f "$PICOM_CFG" ]; then
+        picom --config "$PICOM_CFG" >/tmp/picom.log 2>&1 &
+    else
+        picom --backend xrender >/tmp/picom.log 2>&1 &
+    fi
+    sleep 0.15
+fi
+
+exec /usr/local/bin/mindset-os-launch --maximized --skip-boot

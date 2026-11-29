@@ -43,9 +43,11 @@ if command -v xset >/dev/null 2>&1; then
     xset s noblank >/dev/null 2>&1 || true
 fi
 
-# Initialize best mode & obsidian X11 root + visible cursor immediately (prevents black X root)
+# Initialize best mode only if Xorg lacks an active mode & set obsidian root + visible cursor immediately
 if command -v xrandr >/dev/null 2>&1; then
-    xrandr --auto >/dev/null 2>&1 || true
+    if ! xrandr --current 2>/dev/null | grep -q '\*'; then
+        xrandr --auto >/dev/null 2>&1 || true
+    fi
 fi
 if command -v xsetroot >/dev/null 2>&1; then
     xsetroot -solid "#090b12" -cursor_name left_ptr >/dev/null 2>&1 || true
@@ -74,7 +76,7 @@ start_openbox() {
     fi
     OPENBOX_PID=$!
 
-    # Wait briefly for Openbox EWMH registration so fullscreen window placement never races
+    # Wait briefly for Openbox EWMH registration so maximized placement never races
     i=0
     while [ "$i" -lt 25 ]; do
         if command -v xprop >/dev/null 2>&1 && xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; then
@@ -88,7 +90,26 @@ start_openbox() {
     done
 }
 
+# Seed user XRender compositor config (prevents tear/glimpse during softbuffer repaints)
+PICOM_CFG="$HOME/.config/picom/picom.conf"
+if [ ! -f "$PICOM_CFG" ] && [ -f "/etc/skel/.config/picom/picom.conf" ]; then
+    mkdir -p "$HOME/.config/picom"
+    cp -f "/etc/skel/.config/picom/picom.conf" "$PICOM_CFG"
+fi
+
+start_picom() {
+    command -v picom >/dev/null 2>&1 || return 0
+    if [ -f "$PICOM_CFG" ]; then
+        picom --config "$PICOM_CFG" >/tmp/picom.log 2>&1 &
+    else
+        picom --backend xrender >/tmp/picom.log 2>&1 &
+    fi
+    PICOM_PID=$!
+    sleep 0.15
+}
+
 start_openbox
+start_picom
 
 # Configure renderer backend carefully:
 # NOTE: Mesa's software Vulkan ICD (lavapipe) makes `vulkaninfo --summary` return 0
@@ -148,8 +169,11 @@ fi
 # Resilient restart loop: keep logs and recover automatically within 1s if exited
 CRASH_COUNT=0
 while true; do
-    if ! kill -0 "${OPENBOX_PID:-0}" 2>/dev/null; then
+    if [ -z "${OPENBOX_PID:-}" ] || ! kill -0 "$OPENBOX_PID" 2>/dev/null; then
         start_openbox
+    fi
+    if command -v picom >/dev/null 2>&1 && { [ -z "${PICOM_PID:-}" ] || ! kill -0 "$PICOM_PID" 2>/dev/null; }; then
+        start_picom
     fi
 
     {
@@ -160,7 +184,7 @@ while true; do
     } >> /tmp/mindset-os.log
 
     EXIT_CODE=0
-    "$APP_BIN" --fullscreen >> /tmp/mindset-os.log 2>&1 || EXIT_CODE=$?
+    "$APP_BIN" --maximized --skip-boot >> /tmp/mindset-os.log 2>&1 || EXIT_CODE=$?
 
     echo "[MindSet X11] Process exited with code=$EXIT_CODE at $(date)" >> /tmp/mindset-os.log
     CRASH_COUNT=$((CRASH_COUNT + 1))

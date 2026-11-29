@@ -46,7 +46,7 @@ pub struct UserProfile {
 impl Default for UserProfile {
     fn default() -> Self {
         Self {
-            onboarding_completed: false,
+            onboarding_completed: true,
             name: "Scholar".to_string(),
             greeting_style: "Focused & Motivated".to_string(),
             career_track: "Class12BoardsTN600".to_string(),
@@ -523,7 +523,7 @@ impl StorageManager {
 
         // Safe migrations for extended student situation fields
         let migrations = [
-            "ALTER TABLE user_profile ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE user_profile ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE user_profile ADD COLUMN greeting_style TEXT NOT NULL DEFAULT 'Focused'",
             "ALTER TABLE user_profile ADD COLUMN career_track TEXT NOT NULL DEFAULT 'Class12BoardsTN600'",
             "ALTER TABLE user_profile ADD COLUMN stream_or_focus TEXT NOT NULL DEFAULT 'Science'",
@@ -560,6 +560,12 @@ impl StorageManager {
         // Deduplicate singleton / identical student personalization memories on startup
         self.deduplicate_memories_in_conn(&conn);
 
+        // Ensure first boot and persistent reboots never block the OS behind onboarding prompts
+        let _ = conn.execute(
+            "UPDATE user_profile SET onboarding_completed = 1 WHERE onboarding_completed = 0",
+            [],
+        );
+
         // Seed default profile if table is brand new
         let count: i64 =
             conn.query_row("SELECT COUNT(*) FROM user_profile WHERE id = 1", [], |r| {
@@ -569,12 +575,16 @@ impl StorageManager {
         let is_live_demo = std::env::var("MINDSET_LIVE_DEMO").ok().as_deref() == Some("1");
 
         if count == 0 {
-            let mut def = UserProfile::default();
-            if is_live_demo {
-                def.onboarding_completed = true;
-                def.name = "Arjun".to_string();
-                def.current_mock_score = 485;
-            }
+            let def = if is_live_demo {
+                UserProfile {
+                    onboarding_completed: true,
+                    name: "Arjun".to_string(),
+                    current_mock_score: 485,
+                    ..UserProfile::default()
+                }
+            } else {
+                UserProfile::default()
+            };
             let subjects_json = serde_json::to_string(&def.subjects).unwrap_or_default();
             let weak_json = serde_json::to_string(&def.weak_topics).unwrap_or_default();
             let obs_json = serde_json::to_string(&def.obstacles).unwrap_or_default();
@@ -751,7 +761,7 @@ impl StorageManager {
                     let weak_raw: String = row.get(5)?;
                     let _daily_hours_legacy: u32 = row.get(6)?;
                     let _preferred_window_legacy: String = row.get(7)?;
-                    let onboarding_completed_int: i32 = row.get(8).unwrap_or(0);
+                    let onboarding_completed_int: i32 = row.get(8).unwrap_or(1);
                     let greeting_style: String = row.get(9).unwrap_or_else(|_| "Focused".into());
                     let career_track: String = row.get(10).unwrap_or_else(|_| "Class12BoardsTN600".into());
                     let stream_or_focus: String = row.get(11).unwrap_or_else(|_| "Science".into());
@@ -1743,15 +1753,35 @@ mod tests {
         fs::write(&db_path, b"NOT_A_VALID_SQLITE_HEADER_000000").unwrap();
         let storage = StorageManager::with_path(db_path.clone());
         let mut profile = storage.load_profile();
-        assert!(!profile.onboarding_completed);
+        assert!(profile.onboarding_completed);
 
-        profile.onboarding_completed = true;
         profile.name = "RecoveredStudent".to_string();
         assert!(storage.save_profile(&profile).is_ok());
 
         let reloaded = storage.load_profile();
         assert!(reloaded.onboarding_completed);
         assert_eq!(reloaded.name, "RecoveredStudent");
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_existing_profile_onboarding_zero_migrated_to_completed() {
+        let temp_dir = std::env::temp_dir().join(format!("mindset_test_{}", uuid::Uuid::new_v4()));
+        let _ = fs::create_dir_all(&temp_dir);
+        let db_path = temp_dir.join("legacy.db");
+
+        {
+            let storage = StorageManager::with_path(db_path.clone());
+            let mut profile = storage.load_profile();
+            profile.onboarding_completed = false;
+            storage.save_profile(&profile).unwrap();
+        }
+
+        // Re-opening storage on a persistent disk must automatically bypass legacy onboarding
+        let reopened = StorageManager::with_path(db_path.clone());
+        let loaded = reopened.load_profile();
+        assert!(loaded.onboarding_completed);
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

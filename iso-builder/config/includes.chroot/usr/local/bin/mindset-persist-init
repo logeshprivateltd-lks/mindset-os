@@ -38,6 +38,29 @@ if command -v systemd-detect-virt >/dev/null 2>&1; then
 fi
 echo "[Info] Virtualization: $VIRT_ENV"
 
+# Provision VM-safe Xorg modesetting options before TTY1 starts display server
+XORG_VM_CONF="/etc/X11/xorg.conf.d/20-mindset-vm.conf"
+if [ "$VIRT_ENV" != "none" ] && [ -e /dev/dri/card0 ] && ! grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
+    mkdir -p /etc/X11/xorg.conf.d
+    cat > "$XORG_VM_CONF" <<'EOF'
+Section "Device"
+    Identifier "MindSet-VM-Display"
+    Driver "modesetting"
+    Option "SWcursor" "true"
+    Option "PageFlip" "false"
+EndSection
+
+Section "Screen"
+    Identifier "MindSet-VM-Screen"
+    Device "MindSet-VM-Display"
+    DefaultDepth 24
+EndSection
+EOF
+    echo "[Display] Provisioned VM modesetting config at $XORG_VM_CONF"
+else
+    rm -f "$XORG_VM_CONF" 2>/dev/null || true
+fi
+
 DATA_DEV="$(blkid -L MINDSET_DATA 2>/dev/null || true)"
 
 # Auto-provision blank virtual hard drive inside VMs on live boot

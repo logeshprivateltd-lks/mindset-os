@@ -27,6 +27,7 @@ plymouth-themes
 xorg
 xinit
 openbox
+picom
 x11-xserver-utils
 x11-utils
 xcursor-themes

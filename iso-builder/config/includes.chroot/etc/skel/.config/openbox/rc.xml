@@ -67,33 +67,33 @@
     <application class="mindset-shell">
       <decor>no</decor>
       <maximized>yes</maximized>
-      <fullscreen>yes</fullscreen>
+      <fullscreen>no</fullscreen>
       <focus>yes</focus>
       <skip_taskbar>no</skip_taskbar>
     </application>
     <application class="mindset-os">
       <decor>no</decor>
       <maximized>yes</maximized>
-      <fullscreen>yes</fullscreen>
+      <fullscreen>no</fullscreen>
       <focus>yes</focus>
       <skip_taskbar>no</skip_taskbar>
     </application>
     <application name="mindset-os">
       <decor>no</decor>
       <maximized>yes</maximized>
-      <fullscreen>yes</fullscreen>
+      <fullscreen>no</fullscreen>
       <focus>yes</focus>
     </application>
     <application name="mindset-shell">
       <decor>no</decor>
       <maximized>yes</maximized>
-      <fullscreen>yes</fullscreen>
+      <fullscreen>no</fullscreen>
       <focus>yes</focus>
     </application>
     <application title="*MindSet*">
       <decor>no</decor>
       <maximized>yes</maximized>
-      <fullscreen>yes</fullscreen>
+      <fullscreen>no</fullscreen>
       <focus>yes</focus>
     </application>
   </applications>

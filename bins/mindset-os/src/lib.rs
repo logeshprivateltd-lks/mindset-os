@@ -10,7 +10,7 @@ pub mod theme;
 pub mod views;
 pub mod wm;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,6 +68,46 @@ pub fn configure_runtime_graphics_backend() {
     }
 }
 
+static DRAG_EVENT_PASS_THROUGH: AtomicBool = AtomicBool::new(false);
+static LIVE_CURSOR_X_BITS: AtomicU32 = AtomicU32::new(0);
+static LIVE_CURSOR_Y_BITS: AtomicU32 = AtomicU32::new(0);
+static LIVE_CURSOR_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn record_live_cursor(pos: iced::Point) {
+    LIVE_CURSOR_X_BITS.store(pos.x.to_bits(), Ordering::Relaxed);
+    LIVE_CURSOR_Y_BITS.store(pos.y.to_bits(), Ordering::Relaxed);
+    LIVE_CURSOR_SEQ.fetch_add(1, Ordering::Relaxed);
+}
+
+fn read_live_cursor() -> iced::Point {
+    iced::Point::new(
+        f32::from_bits(LIVE_CURSOR_X_BITS.load(Ordering::Relaxed)),
+        f32::from_bits(LIVE_CURSOR_Y_BITS.load(Ordering::Relaxed)),
+    )
+}
+
+/// Filters global runtime events so idle mouse movement updates cursor coordinates
+/// in memory without triggering full-UI redraws in software rendering / VMs.
+fn filter_runtime_event(ev: Event, _status: event::Status, _id: window::Id) -> Option<Message> {
+    match ev {
+        Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            record_live_cursor(position);
+            if DRAG_EVENT_PASS_THROUGH.load(Ordering::Relaxed) {
+                Some(Message::EventOccurred(ev))
+            } else {
+                None
+            }
+        }
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+            DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
+            Some(Message::EventOccurred(ev))
+        }
+        Event::Window(window::Event::Resized(_))
+        | Event::Keyboard(keyboard::Event::KeyPressed { .. }) => Some(Message::EventOccurred(ev)),
+        _ => None,
+    }
+}
+
 impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
@@ -96,6 +136,10 @@ impl LaunchOptions {
             match args[i].as_str() {
                 "--windowed" => {
                     opts.start_maximized = false;
+                    opts.fullscreen = false;
+                }
+                "--maximized" => {
+                    opts.start_maximized = true;
                     opts.fullscreen = false;
                 }
                 "--fullscreen" => {
@@ -455,6 +499,7 @@ pub struct MindSetApp {
     pub memories: Vec<storage::db::UserMemory>,
     pub new_memory_input: String,
     pub onboarding_data: onboarding::OnboardingData,
+    pub show_onboarding_wizard: bool,
     pub youtube_study: apps::youtube_study::YouTubeStudyState,
     pub mindstore_state: apps::mindstore::MindStoreState,
     pub dock_springs: [mindset_motion::Spring1D; 14],
@@ -473,6 +518,7 @@ pub struct MindSetApp {
     pub audio_player: system::AudioPlayer,
     pub last_anim_instant: Option<std::time::Instant>,
     pub cursor_position: iced::Point,
+    pub last_cursor_seq: u64,
     pub i18n: i18n::I18n,
     pub auto_speak_enabled: bool,
     pub boot_splash: shell::boot_splash::BootSplashState,
@@ -721,6 +767,7 @@ impl MindSetApp {
             memories,
             new_memory_input: String::new(),
             onboarding_data,
+            show_onboarding_wizard: false,
             dock_springs: std::array::from_fn(|_| {
                 mindset_motion::Spring1D::with_preset(
                     1.0,
@@ -754,6 +801,7 @@ impl MindSetApp {
             audio_player: system::AudioPlayer::new(),
             last_anim_instant: None,
             cursor_position: iced::Point::ORIGIN,
+            last_cursor_seq: LIVE_CURSOR_SEQ.load(Ordering::Relaxed),
             i18n,
             auto_speak_enabled: false,
             boot_splash: shell::boot_splash::BootSplashState::new(),
@@ -839,6 +887,14 @@ impl MindSetApp {
         self.last_focus_guard_event_ts = newest;
     }
 
+    fn sync_live_cursor(&mut self) {
+        let seq = LIVE_CURSOR_SEQ.load(Ordering::Relaxed);
+        if seq != self.last_cursor_seq {
+            self.cursor_position = read_live_cursor();
+            self.last_cursor_seq = seq;
+        }
+    }
+
     pub fn new() -> (Self, Task<Message>) {
         Self::new_with_options(LaunchOptions::default())
     }
@@ -849,9 +905,10 @@ impl MindSetApp {
         app.wm_interaction.screen_height = opts.window_size.height;
         app.smoke_frames_remaining = opts.smoke_frames;
 
-        if opts.skip_boot {
+        app.show_onboarding_wizard = false;
+        app.profile.onboarding_completed = true;
+        if opts.skip_boot || is_low_vram_or_vm_mode() {
             app.boot_splash.skip();
-            app.profile.onboarding_completed = true;
         }
         if let Some(theme_mode) = opts.theme_override {
             app.core.preferences.theme = theme_mode;
@@ -1752,6 +1809,7 @@ impl MindSetApp {
                 self.core.wm.close_overlays();
             }
             Message::StartWindowDrag(id) => {
+                self.sync_live_cursor();
                 self.core.wm.bring_to_front(id);
                 self.core.wm.close_overlays();
                 if let Some(win) = self.core.wm.get_window_mut(id) {
@@ -1759,10 +1817,12 @@ impl MindSetApp {
                         let offset_x = (self.cursor_position.x - win.x).max(0.0);
                         let offset_y = (self.cursor_position.y - win.y).max(0.0);
                         self.wm_interaction.dragging = Some((id, offset_x, offset_y));
+                        DRAG_EVENT_PASS_THROUGH.store(true, Ordering::Relaxed);
                     }
                 }
             }
             Message::EndWindowDrag => {
+                DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
                 if let Some((id, _, _)) = self.wm_interaction.dragging.take() {
                     if let Some(win) = self.core.wm.get_window_mut(id) {
                         self.wm_interaction.clamp_window(win);
@@ -1770,16 +1830,19 @@ impl MindSetApp {
                 }
             }
             Message::StartWidgetDrag(widget_id) => {
+                self.sync_live_cursor();
                 if let Some(widget) = self.core.wm.get_widget_placement_mut(widget_id) {
                     if !widget.is_pinned {
                         let offset_x = (self.cursor_position.x - widget.x).max(0.0);
                         let offset_y = (self.cursor_position.y - widget.y).max(0.0);
                         self.wm_interaction.dragging_widget = Some((widget_id, offset_x, offset_y));
                         self.core.wm.widget_layout.free_placement = true;
+                        DRAG_EVENT_PASS_THROUGH.store(true, Ordering::Relaxed);
                     }
                 }
             }
             Message::EndWidgetDrag => {
+                DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
                 if let Some((widget_id, _, _)) = self.wm_interaction.dragging_widget.take() {
                     if let Some(widget) = self.core.wm.get_widget_placement_mut(widget_id) {
                         self.wm_interaction.clamp_widget(widget);
@@ -2604,8 +2667,7 @@ impl MindSetApp {
                 }
             }
             Message::RerunOnboarding => {
-                self.profile.onboarding_completed = false;
-                let _ = self.storage.save_profile(&self.profile);
+                self.show_onboarding_wizard = true;
                 self.onboarding_data =
                     onboarding::OnboardingData::new_with_profile(self.profile.clone());
                 for win in &mut self.core.wm.windows {
@@ -2671,6 +2733,7 @@ impl MindSetApp {
                 self.onboarding_data.commit_to_profile();
                 self.profile = self.onboarding_data.profile.clone();
                 self.profile.onboarding_completed = true;
+                self.show_onboarding_wizard = false;
                 let _ = self.storage.save_profile(&self.profile);
                 self.storage.seed_localized_greeting(
                     &self.active_thread_id,
@@ -4062,6 +4125,7 @@ impl MindSetApp {
             }
             Message::EventOccurred(Event::Mouse(mouse::Event::CursorMoved { position })) => {
                 self.cursor_position = position;
+                self.last_cursor_seq = LIVE_CURSOR_SEQ.load(Ordering::Relaxed);
                 // 1. Draggable Window Header with safe-area bounds clamping
                 if let Some((id, offset_x, offset_y)) = self.wm_interaction.dragging {
                     if let Some(win) = self.core.wm.get_window_mut(id) {
@@ -4080,10 +4144,16 @@ impl MindSetApp {
                         self.wm_interaction.clamp_widget(widget);
                     }
                 }
+                if self.wm_interaction.dragging.is_none()
+                    && self.wm_interaction.dragging_widget.is_none()
+                {
+                    DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
+                }
             }
             Message::EventOccurred(Event::Mouse(mouse::Event::ButtonReleased(
                 mouse::Button::Left,
             ))) => {
+                DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
                 if self.boot_splash.is_active {
                     self.boot_splash.skip();
                     if self.profile.onboarding_completed {
@@ -4599,8 +4669,8 @@ impl MindSetApp {
             return shell::boot_splash::view(&self.boot_splash);
         }
 
-        // 1. First-Boot Personalization Wizard (OOBE) Gate
-        if !self.profile.onboarding_completed {
+        // 1. Optional Personalization Wizard (manual replay only; never blocks first boot or restarts)
+        if self.show_onboarding_wizard {
             return onboarding::view(&self.onboarding_data, palette);
         }
 
@@ -4929,7 +4999,7 @@ impl MindSetApp {
         let mut subs = vec![
             iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick),
             iced::time::every(Duration::from_secs(4)).map(|_| Message::SysinfoTick),
-            event::listen().map(Message::EventOccurred),
+            event::listen_with(filter_runtime_event),
         ];
 
         let low_overhead = std::env::var("MINDSET_LOW_OVERHEAD").ok().as_deref() == Some("1");
@@ -4943,14 +5013,17 @@ impl MindSetApp {
         }
 
         // 18 FPS (~55 ms) mild ambient motion for 3D Odyssey path ONLY when the Odyssey map
-        // is actually visible on screen, preventing background CPU burn in VMs at idle.
+        // is visible on screen and not running in VM/low-overhead software framebuffer mode.
         let odyssey_visible = self.core.wm.widget_layout.free_placement
             || self.core.wm.is_open(WindowId::OdysseyMap)
             || self.core.wm.active_overlay == ActiveOverlay::OdysseyMap;
-        if self.profile.mild_motion_enabled && !self.tunnel_vision_active && odyssey_visible {
-            let map_ms = if low_overhead { 75 } else { 55 };
+        if !low_overhead
+            && self.profile.mild_motion_enabled
+            && !self.tunnel_vision_active
+            && odyssey_visible
+        {
             subs.push(
-                iced::time::every(Duration::from_millis(map_ms)).map(|_| Message::MapAmbientTick),
+                iced::time::every(Duration::from_millis(55)).map(|_| Message::MapAmbientTick),
             );
         }
 
@@ -6243,5 +6316,62 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_boot_skips_onboarding_wizard_first_and_next_boot() {
+        let (mut app, dir) = temp_app("no_auto_oobe");
+        assert!(!app.show_onboarding_wizard);
+        assert!(app.profile.onboarding_completed);
+
+        let opts =
+            LaunchOptions::parse_args(&["--maximized".to_string(), "--skip-boot".to_string()]);
+        assert!(opts.start_maximized);
+        assert!(!opts.fullscreen);
+        assert!(opts.skip_boot);
+
+        // Even if the manual wizard is opened, onboarding_completed stays persisted true so reboots skip it
+        let _ = app.update(Message::RerunOnboarding);
+        assert!(app.show_onboarding_wizard);
+        assert!(app.profile.onboarding_completed);
+        let reloaded = app.storage.load_profile();
+        assert!(reloaded.onboarding_completed);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_filter_runtime_event_suppresses_hover_cursor_redraws() {
+        DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
+        let win_id = window::Id::unique();
+        let hover = Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::new(240.0, 320.0),
+        });
+        // Hover moves update lock-free cursor tracking but never trigger full UI updates
+        assert!(filter_runtime_event(hover, event::Status::Ignored, win_id).is_none());
+        let recorded = read_live_cursor();
+        assert_eq!(recorded, Point::new(240.0, 320.0));
+
+        // Active window/widget drag enables CursorMoved pass-through cleanly
+        DRAG_EVENT_PASS_THROUGH.store(true, Ordering::Relaxed);
+        let drag_move = Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::new(280.0, 360.0),
+        });
+        assert!(matches!(
+            filter_runtime_event(drag_move, event::Status::Ignored, win_id),
+            Some(Message::EventOccurred(Event::Mouse(
+                mouse::Event::CursorMoved { .. }
+            )))
+        ));
+
+        // Releasing left button clears pass-through flag immediately
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        assert!(matches!(
+            filter_runtime_event(release, event::Status::Ignored, win_id),
+            Some(Message::EventOccurred(Event::Mouse(
+                mouse::Event::ButtonReleased(mouse::Button::Left)
+            )))
+        ));
+        assert!(!DRAG_EVENT_PASS_THROUGH.load(Ordering::Relaxed));
     }
 }
