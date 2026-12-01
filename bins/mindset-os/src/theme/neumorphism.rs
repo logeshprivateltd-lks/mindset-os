@@ -114,27 +114,63 @@ impl NeuPalette {
     }
 }
 
-/// Dual-shadow 2-layer container helper for Neumorphic raised cards
+/// Flat VM-safe floating card style using a single `alpha = 0.96` surface fill and zero blur.
+pub fn neu_card_flat_vm_style(palette: &NeuPalette, radius: f32) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: 0.96,
+            ..palette.surface_base
+        })),
+        border: Border {
+            color: Color {
+                a: 0.22,
+                ..palette.shadow_light
+            },
+            width: 1.0,
+            radius: radius.into(),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+/// Dual-shadow 2-layer container helper for Neumorphic raised cards (flattened to a single
+/// `alpha = 0.96` solid surface fill in VM / software-renderer mode).
 pub fn neu_card<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     palette: &NeuPalette,
     radius: f32,
     opacity: f32,
 ) -> Element<'a, M> {
-    let low_vram = crate::is_low_vram_or_vm_mode();
+    neu_card_with_low_vram(
+        content,
+        palette,
+        radius,
+        opacity,
+        crate::is_low_vram_or_vm_mode(),
+    )
+}
+
+pub fn neu_card_with_low_vram<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    palette: &NeuPalette,
+    radius: f32,
+    opacity: f32,
+    low_vram: bool,
+) -> Element<'a, M> {
+    let p_copy = *palette;
+    if low_vram {
+        return container(content)
+            .padding(14)
+            .style(move |_theme: &Theme| neu_card_flat_vm_style(&p_copy, radius))
+            .into();
+    }
+
     let surface_base = palette.surface_base;
     let shadow_light = palette.shadow_light;
     let shadow_dark = palette.shadow_dark;
-    let surface_alpha = if low_vram {
-        1.0
-    } else {
-        (0.92 * opacity).clamp(0.0, 1.0)
-    };
-    let light_shadow_alpha = if low_vram {
-        (shadow_light.a * opacity).min(0.14)
-    } else {
-        (shadow_light.a * opacity).clamp(0.0, 1.0)
-    };
+    let surface_alpha = (0.92 * opacity).clamp(0.0, 1.0);
+    let light_shadow_alpha = (shadow_light.a * opacity).clamp(0.0, 1.0);
 
     // Inner layer: matte surface + bottom-right dark depth shadow
     let inner = container(content)
@@ -146,11 +182,7 @@ pub fn neu_card<'a, M: 'a>(
             })),
             border: Border {
                 color: Color {
-                    a: if low_vram {
-                        (0.24 * opacity).clamp(0.0, 1.0)
-                    } else {
-                        (0.55 * opacity).clamp(0.0, 1.0)
-                    },
+                    a: (0.55 * opacity).clamp(0.0, 1.0),
                     ..shadow_light
                 },
                 width: 1.0,
@@ -162,7 +194,7 @@ pub fn neu_card<'a, M: 'a>(
                     ..shadow_dark
                 },
                 offset: Vector::new(5.0, 5.0),
-                blur_radius: if low_vram { 8.0 } else { 12.0 },
+                blur_radius: 12.0,
             },
             ..Default::default()
         });
@@ -181,7 +213,7 @@ pub fn neu_card<'a, M: 'a>(
                     ..shadow_light
                 },
                 offset: Vector::new(-4.0, -4.0),
-                blur_radius: if low_vram { 6.0 } else { 10.0 },
+                blur_radius: 10.0,
             },
             ..Default::default()
         })
@@ -241,4 +273,23 @@ pub fn neu_inset<'a, M: 'a>(
         ..Default::default()
     })
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_neu_card_flat_vm_style_uses_096_alpha_and_no_blur() {
+        let p = NeuPalette::dark_space();
+        let style = neu_card_flat_vm_style(&p, 16.0);
+        assert_eq!(
+            style.background,
+            Some(Background::Color(Color {
+                a: 0.96,
+                ..p.surface_base
+            }))
+        );
+        assert_eq!(style.shadow.blur_radius, 0.0);
+    }
 }

@@ -358,15 +358,22 @@ impl StorageManager {
 
     pub fn open_connection(&self) -> Result<Connection> {
         let conn = Connection::open(&self.db_path)?;
-        // Enforce WAL mode, synchronous=FULL durability against power cuts, and 2MB RAM cap
+        // Fast non-blocking WAL configuration with NORMAL fsync, MEMORY temp store, and 2MB cache cap
         conn.execute_batch(
             "PRAGMA busy_timeout = 5000;
              PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = FULL;
+             PRAGMA synchronous = NORMAL;
              PRAGMA cache_size = -2000;
              PRAGMA temp_store = MEMORY;",
         )?;
         Ok(conn)
+    }
+
+    /// Performs an explicit WAL checkpoint (used on logout/shutdown).
+    pub fn checkpoint_wal(&self) {
+        if let Ok(conn) = self.open_connection() {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
     }
 
     fn init_schema(&self) -> Result<()> {
@@ -864,7 +871,6 @@ impl StorageManager {
              ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at",
             params![content, now],
         )?;
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
         Ok(())
     }
 
@@ -936,7 +942,6 @@ impl StorageManager {
                 p.maindy_style,
             ],
         )?;
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         Ok(())
     }
 
@@ -950,7 +955,6 @@ impl StorageManager {
              ON CONFLICT(id) DO UPDATE SET plan_json = excluded.plan_json, updated_at = excluded.updated_at",
             params![json, now],
         )?;
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         Ok(())
     }
 

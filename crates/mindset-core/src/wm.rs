@@ -146,6 +146,7 @@ pub enum ActiveOverlay {
     LockScreen,
     WindowSwitcher,
     AgentPermission,
+    ContextMenu,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

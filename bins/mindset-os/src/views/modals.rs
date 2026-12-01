@@ -25,33 +25,29 @@ pub fn view<'a>(
     feynman_input: &'a str,
     excuse_selected_option: Option<usize>,
     pending_agent_action: &'a Option<mindset_intelligence::agent_tools::AgentAction>,
-    network_status: &'a mindset_sys::network::NetworkStatus,
-    nearby_networks: &'a [mindset_sys::network::WifiNetwork],
-    wifi_menu_open: bool,
-    wifi_connecting_ssid: Option<&'a str>,
-    wifi_password_input: &'a str,
+    wifi: crate::shell::control_center::WifiUiState<'a>,
     lock_screen: &'a crate::shell::lock_screen::LockScreenState,
     profile: &'a crate::storage::db::UserProfile,
     active_exam_evaluation: Option<&'a mindset_core::agent::exam_reviewer::EvaluationSheet>,
     exam_eval_status: Option<&'a str>,
     hud_visible: bool,
+    context_menu: Option<&'a crate::shell::context_menu::ContextMenuState>,
+    screen_w: f32,
+    screen_h: f32,
 ) -> Option<Element<'a, Message>> {
     if overlay == ActiveOverlay::None {
         return None;
     }
 
+    if overlay == ActiveOverlay::ContextMenu {
+        return context_menu
+            .map(|cm| crate::shell::context_menu::view(cm, palette, screen_w, screen_h));
+    }
+
     // 1. Anchored Top-Right Control Center beneath the system tray (never centered)
     if overlay == ActiveOverlay::ControlCenter {
-        let cc_card = mouse_area(crate::shell::control_center::view(
-            core,
-            palette,
-            network_status,
-            nearby_networks,
-            wifi_menu_open,
-            wifi_connecting_ssid,
-            wifi_password_input,
-        ))
-        .on_press(Message::NoOp);
+        let cc_card = mouse_area(crate::shell::control_center::view(core, palette, wifi))
+            .on_press(Message::NoOp);
 
         let anchored_shell = container(column![
             row![h_space(), cc_card].align_y(Alignment::Start),
@@ -125,7 +121,8 @@ pub fn view<'a>(
         ActiveOverlay::None
         | ActiveOverlay::ControlCenter
         | ActiveOverlay::SystemMenu
-        | ActiveOverlay::Notifications => unreachable!(),
+        | ActiveOverlay::Notifications
+        | ActiveOverlay::ContextMenu => unreachable!(),
         ActiveOverlay::Launcher => crate::shell::launcher::view(core, palette, search_query),
         ActiveOverlay::LockScreen => crate::shell::lock_screen::view(lock_screen, profile, palette),
         ActiveOverlay::WindowSwitcher => crate::shell::window_switcher::view(core, palette),

@@ -48,21 +48,35 @@ struct ClayShellSpec {
     size: Option<f32>,
 }
 
+/// Flat VM-safe style using a single `alpha = 0.96` surface fill without blur shadows.
+pub fn clay_flat_vm_style(
+    bg: Color,
+    border_color: Color,
+    border_width: f32,
+    radius: f32,
+    text_color: Option<Color>,
+) -> container::Style {
+    container::Style {
+        text_color,
+        background: Some(Background::Color(Color { a: 0.96, ..bg })),
+        border: Border {
+            color: Color {
+                a: border_color.a.min(0.32),
+                ..border_color
+            },
+            width: border_width.min(1.2),
+            radius: radius.into(),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
 fn clay_shell<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     spec: ClayShellSpec,
 ) -> Element<'a, M> {
     let low_vram = crate::is_low_vram_or_vm_mode();
-    let inner_shadow = if low_vram {
-        Shadow::default()
-    } else {
-        Shadow {
-            color: Color::from_rgba(1.0, 1.0, 1.0, spec.inner_highlight_alpha),
-            offset: spec.inner_offset,
-            blur_radius: spec.inner_blur,
-        }
-    };
-
     let mut inner = container(content).padding(spec.padding);
     if let Some(dim) = spec.size {
         inner = inner
@@ -71,6 +85,26 @@ fn clay_shell<'a, M: 'a>(
             .align_x(iced::Alignment::Center)
             .align_y(iced::Alignment::Center);
     }
+
+    if low_vram {
+        return inner
+            .style(move |_theme: &Theme| {
+                clay_flat_vm_style(
+                    spec.bg,
+                    spec.border_color,
+                    spec.border_width,
+                    spec.radius,
+                    spec.text_color,
+                )
+            })
+            .into();
+    }
+
+    let inner_shadow = Shadow {
+        color: Color::from_rgba(1.0, 1.0, 1.0, spec.inner_highlight_alpha),
+        offset: spec.inner_offset,
+        blur_radius: spec.inner_blur,
+    };
 
     container(inner.style(move |_theme: &Theme| container::Style {
         text_color: spec.text_color,
@@ -92,11 +126,7 @@ fn clay_shell<'a, M: 'a>(
         shadow: Shadow {
             color: spec.outer_shadow_color,
             offset: spec.outer_offset,
-            blur_radius: if low_vram {
-                spec.outer_blur.min(10.0)
-            } else {
-                spec.outer_blur
-            },
+            blur_radius: spec.outer_blur,
         },
         ..Default::default()
     })
@@ -251,4 +281,23 @@ pub fn clay_header<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a,
             size: None,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_clay_flat_vm_style_uses_096_alpha_and_zero_blur() {
+        let p = ClayPalette::default();
+        let style = clay_flat_vm_style(p.grad_bottom, p.rim_light, 1.5, 28.0, Some(Color::WHITE));
+        assert_eq!(
+            style.background,
+            Some(Background::Color(Color {
+                a: 0.96,
+                ..p.grad_bottom
+            }))
+        );
+        assert_eq!(style.shadow.blur_radius, 0.0);
+    }
 }

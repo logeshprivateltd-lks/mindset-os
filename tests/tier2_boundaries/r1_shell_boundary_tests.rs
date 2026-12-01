@@ -418,7 +418,7 @@ fn test_f04_boundary_liquid_surface_opacity_clamped() {
         ThemeMode::VioletNebula,
         ThemeMode::SolarAmber,
     ] {
-        let palette = ThemePalette::for_mode(mode);
+        let palette = ThemePalette::for_mode_with_low_vram(mode, false);
         assert!(
             palette.glass_surface.a >= 0.50,
             "Opacity must guarantee WCAG AAA scrim >= 0.50"
@@ -427,6 +427,8 @@ fn test_f04_boundary_liquid_surface_opacity_clamped() {
             palette.glass_surface.a <= 0.95,
             "Opacity must preserve translucent liquid refraction"
         );
+        let vm_palette = ThemePalette::for_mode_with_low_vram(mode, true);
+        assert!((vm_palette.glass_surface.a - 0.96).abs() < 1e-4);
     }
 }
 

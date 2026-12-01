@@ -26,6 +26,7 @@ pub struct OdysseyMapState {
     pub selected_node: Option<usize>,
     pub scroll_offset: f32,
     pub ambient_tick: u32,
+    pub is_geometry_loaded: bool,
 }
 
 impl Default for OdysseyMapState {
@@ -37,6 +38,18 @@ impl Default for OdysseyMapState {
             selected_node: None,
             scroll_offset: 0.0,
             ambient_tick: 0,
+            is_geometry_loaded: false,
+        }
+    }
+}
+
+impl OdysseyMapState {
+    /// Lazily activates Odyssey geometry rendering only once the map view is opened.
+    pub fn ensure_initialized(&mut self) {
+        if !self.is_geometry_loaded {
+            self.is_geometry_loaded = true;
+            self.static_road_cache.clear();
+            self.dynamic_ambient_cache.clear();
         }
     }
 }

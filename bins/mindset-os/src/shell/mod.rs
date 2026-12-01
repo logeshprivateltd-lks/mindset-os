@@ -4,6 +4,7 @@
 //! Launcher Modal, Control Center Popover, Lock Screen, and Window Switcher.
 
 pub mod boot_splash;
+pub mod context_menu;
 pub mod control_center;
 pub mod desktop;
 pub mod dock;

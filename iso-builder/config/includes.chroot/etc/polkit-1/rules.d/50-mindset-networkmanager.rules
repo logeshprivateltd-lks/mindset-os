@@ -1,0 +1,7 @@
+/* Allow MindSet OS live user and netdev members to manage NetworkManager & Wi-Fi passwordlessly */
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 &&
+        (subject.user === "user" || subject.isInGroup("netdev"))) {
+        return polkit.Result.YES;
+    }
+});

@@ -20,6 +20,7 @@ pub fn view<'a>(
     profile: &'a UserProfile,
     palette: ThemePalette,
     ai_activity_log: &'a [crate::storage::AiActivityRecord],
+    wifi: crate::shell::control_center::WifiUiState<'a>,
 ) -> Element<'a, Message> {
     let active_tab = core.preferences.active_tab;
 
@@ -90,7 +91,7 @@ pub fn view<'a>(
     let content_stack: Element<'a, Message> = match active_tab {
         PreferencesTab::Appearance => view_appearance_tab(core, palette),
         PreferencesTab::FocusShields => view_focus_shields_tab(core, palette),
-        PreferencesTab::AudioRadios => view_audio_radios_tab(core, palette),
+        PreferencesTab::AudioRadios => view_audio_radios_tab(core, palette, wifi),
         PreferencesTab::LanguageRegion => view_language_region_tab(profile, palette),
         PreferencesTab::MaindyAiKeys => view_maindy_ai_keys_tab(profile, palette, ai_activity_log),
         PreferencesTab::HardwarePower => view_hardware_power_tab(core, palette),
@@ -370,6 +371,7 @@ fn view_focus_shields_tab<'a>(
 fn view_audio_radios_tab<'a>(
     core: &'a MindSetCoreState,
     palette: ThemePalette,
+    wifi: crate::shell::control_center::WifiUiState<'a>,
 ) -> Element<'a, Message> {
     let volume_val = core.preferences.volume;
     let airplane_on = core.preferences.airplane_mode;
@@ -428,23 +430,38 @@ fn view_audio_radios_tab<'a>(
     .style(move |_t| glass_card(palette));
 
     // 3. Radios & Connectivity Card
-    let wifi_btn = button(
-        text(if airplane_on {
-            "📶 Wi-Fi (Disabled by Airplane Mode)"
-        } else if wifi_on {
-            "📶 Wi-Fi: Connected (HomeWiFi 5G)"
-        } else {
-            "📶 Wi-Fi: OFF"
-        })
-        .size(11),
-    )
-    .on_press(if airplane_on {
-        Message::ToggleAirplaneMode
+    let wifi_label = if airplane_on {
+        "📶 Wi-Fi (Disabled by Airplane Mode)".to_string()
+    } else if !wifi_on {
+        "📶 Wi-Fi: OFF".to_string()
     } else {
-        Message::ToggleWifi
-    })
-    .style(toggle_button(palette, wifi_on && !airplane_on))
-    .padding([6, 12]);
+        match wifi.wifi_status {
+            mindset_sys::network::WifiStatus::Connected { ref ssid, signal } => {
+                format!("📶 Wi-Fi: {ssid} ({signal}%)")
+            }
+            mindset_sys::network::WifiStatus::Connecting(ref target) => {
+                format!("⏳ Wi-Fi: Connecting to {target}...")
+            }
+            mindset_sys::network::WifiStatus::Scanning => "🔄 Wi-Fi: Scanning...".to_string(),
+            mindset_sys::network::WifiStatus::Disabled => "📶 Wi-Fi: OFF".to_string(),
+            mindset_sys::network::WifiStatus::Disconnected
+            | mindset_sys::network::WifiStatus::Error(_) => {
+                if let Some(ref ssid) = wifi.network_status.connected_ssid {
+                    format!("📶 Wi-Fi: {ssid} ({}%)", wifi.network_status.signal_percent)
+                } else {
+                    "📶 Wi-Fi: Disconnected".to_string()
+                }
+            }
+        }
+    };
+    let wifi_btn = button(text(wifi_label).size(11))
+        .on_press(if airplane_on {
+            Message::ToggleAirplaneMode
+        } else {
+            Message::ToggleWifi
+        })
+        .style(toggle_button(palette, wifi_on && !airplane_on))
+        .padding([6, 12]);
 
     let bt_btn = button(
         text(if airplane_on {
@@ -476,24 +493,30 @@ fn view_audio_radios_tab<'a>(
     .style(toggle_button(palette, airplane_on))
     .padding([6, 12]);
 
-    let radios_card = container(
-        column![
-            text("📡 Radios & Wireless Connectivity")
-                .size(13)
-                .color(palette.text_primary),
-            text("Manage local Wi-Fi, Bluetooth, and global RF isolation.")
-                .size(11)
-                .color(palette.text_secondary),
-            row![wifi_btn, bt_btn, airplane_btn]
-                .spacing(8)
-                .align_y(Alignment::Center),
-        ]
-        .spacing(10)
-        .padding(16),
-    )
-    .width(Length::Fill)
-    .max_width(720)
-    .style(move |_t| glass_card(palette));
+    let mut radios_col = column![
+        text("📡 Radios & Wireless Connectivity")
+            .size(13)
+            .color(palette.text_primary),
+        text("Manage local Wi-Fi, Bluetooth, and global RF isolation.")
+            .size(11)
+            .color(palette.text_secondary),
+        row![wifi_btn, bt_btn, airplane_btn]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    ]
+    .spacing(10)
+    .padding(16);
+
+    if wifi_on && !airplane_on {
+        radios_col = radios_col.push(crate::shell::control_center::render_wifi_panel(
+            core, palette, wifi, 210.0,
+        ));
+    }
+
+    let radios_card = container(radios_col)
+        .width(Length::Fill)
+        .max_width(720)
+        .style(move |_t| glass_card(palette));
 
     column![volume_card, ambient_card, radios_card]
         .spacing(16)

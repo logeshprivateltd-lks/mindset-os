@@ -95,7 +95,8 @@ pub fn audit(ctx: &WorkspaceContext, run_cargo: bool) -> ModuleAuditResult {
     let has_lto = root_cargo.contains("lto = \"thin\"") || root_cargo.contains("lto = true");
     let has_codegen_units = root_cargo.contains("codegen-units = 1");
     let has_panic_abort = root_cargo.contains("panic = \"abort\"");
-    let has_strip = root_cargo.contains("strip = true");
+    let has_strip =
+        root_cargo.contains("strip = true") || root_cargo.contains("strip = \"symbols\"");
 
     let profile_line = ctx
         .find_first_occurrence("Cargo.toml", "[profile.release]")
@@ -108,7 +109,7 @@ pub fn audit(ctx: &WorkspaceContext, run_cargo: bool) -> ModuleAuditResult {
             category: "Normal OS".into(),
             status: CapabilityStatus::Pass,
             evidence: format!("Cargo.toml:{}", profile_line),
-            notes: "Release profile enforces opt-level, LTO thin, codegen-units=1, panic=abort, strip=true for lean binary size".into(),
+            notes: "Release profile enforces opt-level, LTO thin, codegen-units=1, panic=abort, strip=symbols/true for lean binary size".into(),
         });
     } else {
         score = score.saturating_sub(15);
@@ -126,7 +127,7 @@ pub fn audit(ctx: &WorkspaceContext, run_cargo: bool) -> ModuleAuditResult {
             missing_opts.push("panic = abort");
         }
         if !has_strip {
-            missing_opts.push("strip = true");
+            missing_opts.push("strip = symbols/true");
         }
 
         entries.push(CapabilityMatrixEntry {

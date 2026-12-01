@@ -59,6 +59,8 @@ pub fn view<'a>(
     search_query: &'a str,
     is_audio_playing: bool,
     palette: ThemePalette,
+    network_status: &'a mindset_sys::network::NetworkStatus,
+    wifi_status: &'a mindset_sys::network::WifiStatus,
 ) -> Element<'a, Message> {
     let is_focused = core.pomodoro.is_running;
 
@@ -66,7 +68,9 @@ pub fn view<'a>(
         IslandMode::Compact => render_compact(core, profile, is_audio_playing, palette),
         IslandMode::ActiveFocus => render_active_focus(core),
         IslandMode::Search => render_search(search_query, capsules),
-        IslandMode::ControlCenter => render_control_center(profile, is_audio_playing),
+        IslandMode::ControlCenter => {
+            render_control_center(core, profile, is_audio_playing, network_status, wifi_status)
+        }
         IslandMode::MaindySpeaking => render_maindy_speaking(),
     };
 
@@ -439,9 +443,57 @@ fn render_search<'a>(search_query: &'a str, capsules: &'a [CapsuleRecord]) -> El
 }
 
 fn render_control_center<'a>(
+    core: &'a MindSetCoreState,
     profile: &'a UserProfile,
     is_audio_playing: bool,
+    network_status: &'a mindset_sys::network::NetworkStatus,
+    wifi_status: &'a mindset_sys::network::WifiStatus,
 ) -> Element<'a, Message> {
+    let wifi_pill_label = if core.preferences.airplane_mode {
+        "✈️ Airplane".to_string()
+    } else if !core.preferences.wifi_enabled {
+        "📶 Wi-Fi Off".to_string()
+    } else {
+        match wifi_status {
+            mindset_sys::network::WifiStatus::Connected { ref ssid, signal } => format!(
+                "📶 {} ({signal}%)",
+                crate::shell::control_center::truncate_ellipsis(ssid, 14)
+            ),
+            mindset_sys::network::WifiStatus::Connecting(ref target) => format!(
+                "⏳ {}...",
+                crate::shell::control_center::truncate_ellipsis(target, 12)
+            ),
+            mindset_sys::network::WifiStatus::Scanning => "🔄 Scanning...".to_string(),
+            _ => network_status
+                .connected_ssid
+                .as_deref()
+                .map(|s| {
+                    format!(
+                        "📶 {}",
+                        crate::shell::control_center::truncate_ellipsis(s, 14)
+                    )
+                })
+                .unwrap_or_else(|| "📶 Wi-Fi".to_string()),
+        }
+    };
+    let wifi_quick_btn = button(text(wifi_pill_label).size(10).color(Color::WHITE))
+        .on_press(Message::ToggleOverlay(ActiveOverlay::ControlCenter))
+        .style(|_t, s| {
+            let bg = match s {
+                button::Status::Hovered => Color::from_rgba(1.0, 1.0, 1.0, 0.16),
+                _ => Color::from_rgba(1.0, 1.0, 1.0, 0.08),
+            };
+            button::Style {
+                background: Some(iced::Background::Color(bg)),
+                border: iced::Border {
+                    radius: iced::border::Radius::from(6.0),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        })
+        .padding([4, 10]);
+
     // 1. Audio Row
     let (audio_lbl, audio_color) = if is_audio_playing {
         (
@@ -626,7 +678,9 @@ fn render_control_center<'a>(
         ]
         .align_y(Alignment::Center),
         px_space(0.0, 2.0),
-        audio_toggle_btn,
+        row![audio_toggle_btn, wifi_quick_btn]
+            .spacing(6)
+            .align_y(Alignment::Center),
         theme_row,
         wallpaper_row,
         map_theme_row,

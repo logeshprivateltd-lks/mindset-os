@@ -114,39 +114,28 @@ start_picom
 # Configure renderer backend carefully:
 # NOTE: Mesa's software Vulkan ICD (lavapipe) makes `vulkaninfo --summary` return 0
 # inside VirtualBox/QEMU, which would otherwise trigger broken Vulkan/GL swapchains
-# on VMSVGA. Always use pure CPU `tiny-skia` software framebuffer inside VMs/nomodeset!
+# on VMSVGA. Use systemd-detect-virt --vm --quiet to switch seamlessly between VMs
+# (CPU tiny-skia + software GL) and bare-metal Live USBs (hardware wgpu Vulkan/GL).
 VIRT_ENV="none"
-if command -v systemd-detect-virt >/dev/null 2>&1; then
-    VIRT_ENV="$(systemd-detect-virt 2>/dev/null || echo none)"
+IS_VM=0
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --vm --quiet; then
+    IS_VM=1
+    VIRT_ENV="$(systemd-detect-virt --vm 2>/dev/null || echo vm)"
+elif grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
+    IS_VM=1
+    VIRT_ENV="nomodeset"
 fi
 
-NOMODESET=0
-if grep -qw "nomodeset" /proc/cmdline 2>/dev/null; then
-    NOMODESET=1
-fi
-
-if [ "$VIRT_ENV" != "none" ] || [ "$NOMODESET" -eq 1 ]; then
+if [ "$IS_VM" -eq 1 ]; then
     export ICED_BACKEND="tiny-skia"
+    export MINDSET_RENDER_PROFILE="vm"
     export LIBGL_ALWAYS_SOFTWARE="1"
     export MESA_LOADER_DRIVER_OVERRIDE="llvmpipe"
     export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
     export MINDSET_LOW_OVERHEAD="1"
 else
-    HW_VULKAN=false
-    if command -v vulkaninfo >/dev/null 2>&1; then
-        VK_OUT="$(vulkaninfo --summary 2>/dev/null || true)"
-        if [ -n "$VK_OUT" ] && ! printf '%s\n' "$VK_OUT" | grep -qiE "llvmpipe|lavapipe|swiftshader|TYPE_CPU"; then
-            HW_VULKAN=true
-        fi
-    fi
-
-    if [ "$HW_VULKAN" = true ]; then
-        export WGPU_BACKEND="${WGPU_BACKEND:-vulkan}"
-        export ICED_BACKEND="${ICED_BACKEND:-wgpu,tiny-skia}"
-    else
-        export WGPU_BACKEND="${WGPU_BACKEND:-gl}"
-        export ICED_BACKEND="${ICED_BACKEND:-wgpu,tiny-skia}"
-    fi
+    unset ICED_BACKEND
+    export MINDSET_RENDER_PROFILE="native"
 fi
 
 # Locate MindSet OS desktop shell binary
@@ -179,7 +168,7 @@ while true; do
     {
         echo "=================================================================="
         echo " MindSet OS Launch: $(date) | attempt=$((CRASH_COUNT + 1))"
-        echo " VIRTHOST=$VIRT_ENV | ICED_BACKEND=${ICED_BACKEND:-unset} | WGPU_BACKEND=${WGPU_BACKEND:-unset} | BIN=$APP_BIN"
+        echo " VIRTHOST=$VIRT_ENV | PROFILE=${MINDSET_RENDER_PROFILE:-unset} | ICED_BACKEND=${ICED_BACKEND:-unset} | BIN=$APP_BIN"
         echo "=================================================================="
     } >> /tmp/mindset-os.log
 
@@ -189,12 +178,15 @@ while true; do
     echo "[MindSet X11] Process exited with code=$EXIT_CODE at $(date)" >> /tmp/mindset-os.log
     CRASH_COUNT=$((CRASH_COUNT + 1))
 
-    # Automatically fall back to crash-proof 2D tiny-skia framebuffer after any exit failure
-    export ICED_BACKEND="tiny-skia"
-    export LIBGL_ALWAYS_SOFTWARE="1"
-    export MESA_LOADER_DRIVER_OVERRIDE="llvmpipe"
-    export LP_NUM_THREADS="2"
-    export MINDSET_LOW_OVERHEAD="1"
+    # Automatically fall back to crash-proof 2D tiny-skia framebuffer after non-zero exit failure
+    if [ "$EXIT_CODE" -ne 0 ]; then
+        export ICED_BACKEND="tiny-skia"
+        export MINDSET_RENDER_PROFILE="vm"
+        export LIBGL_ALWAYS_SOFTWARE="1"
+        export MESA_LOADER_DRIVER_OVERRIDE="llvmpipe"
+        export LP_NUM_THREADS="2"
+        export MINDSET_LOW_OVERHEAD="1"
+    fi
 
     if [ "$CRASH_COUNT" -ge 5 ]; then
         echo "[MindSet X11] Repeated exits ($CRASH_COUNT). Displaying diagnostic dialog." >> /tmp/mindset-os.log

@@ -18,6 +18,7 @@ udev
 e2fsprogs
 util-linux
 dosfstools
+zram-tools
 
 # --- 2. Animated Boot Splash ---
 plymouth
@@ -57,12 +58,15 @@ firmware-linux-nonfree
 firmware-iwlwifi
 firmware-realtek
 firmware-atheros
+firmware-misc-nonfree
 firmware-amd-graphics
 firmware-sof-signed
 
 # --- 5. Networking (reqwest), PipeWire Audio (rodio), Core Libs & Fonts ---
 network-manager
 wpasupplicant
+rfkill
+iw
 wireless-regdb
 bluez
 pipewire

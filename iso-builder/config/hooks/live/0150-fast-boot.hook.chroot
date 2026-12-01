@@ -1,0 +1,16 @@
+#!/bin/sh
+# ==============================================================================
+# MindSet OS Live Hook: 0150-fast-boot.hook.chroot
+# Masks/disables slow offline services so live USB & VirtualBox desktop boot
+# finishes rapidly without waiting on network-online, printing, mDNS, or BT.
+# ==============================================================================
+set -e
+
+echo "==> [MindSet Hook] Disabling slow boot-blocking services for fast live boot..."
+
+systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
+systemctl mask NetworkManager-wait-online.service 2>/dev/null || true
+systemctl disable cups.service avahi-daemon.service bluetooth.service 2>/dev/null || true
+systemctl enable zramswap.service 2>/dev/null || true
+
+echo "==> [MindSet Hook] Fast-boot service tuning applied."

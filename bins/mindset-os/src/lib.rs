@@ -38,16 +38,16 @@ pub struct LaunchOptions {
 }
 
 pub use mindset_sys::kernel::vm::{
-    is_low_vram_or_vm_mode, is_software_gl_env_value, is_vm_dmi_marker, is_vm_or_software_renderer,
-    is_vm_or_software_renderer_marker,
+    detect_vm_or_software_with_profile, is_low_vram_or_vm_mode, is_software_gl_env_value,
+    is_vm_dmi_marker, is_vm_or_software_renderer, is_vm_or_software_renderer_marker,
 };
 
 /// Configures `ICED_BACKEND` before `iced::application` initializes graphics surfaces.
-/// Inspects `/sys/class/dmi/id/product_name` (and sibling DMI nodes / `/proc/cmdline` on Linux)
-/// as well as `LIBGL_ALWAYS_SOFTWARE` and `WGPU_ADAPTER_NAME` for `"VirtualBox"`, `"VMware"`,
-/// `"QEMU"`, or `"llvmpipe"`. When detected and `ICED_BACKEND` is not already set by the user
-/// (and `MINDSET_FORCE_GPU != 1`), automatically sets `ICED_BACKEND=tiny-skia` so window maximize
-/// and HiDPI scale transitions never corrupt the wgpu swapchain or font glyph atlas.
+/// Inspects `MINDSET_RENDER_PROFILE`, `/sys/class/dmi/id/product_name` (and sibling DMI nodes /
+/// `/proc/cmdline` on Linux), as well as `LIBGL_ALWAYS_SOFTWARE` and `WGPU_ADAPTER_NAME` for
+/// `"VirtualBox"`, `"VMware"`, `"QEMU"`, or `"llvmpipe"`. When detected and `ICED_BACKEND` is
+/// unset (and `MINDSET_FORCE_GPU != 1`), automatically sets `ICED_BACKEND=tiny-skia` so window
+/// maximize and HiDPI scale transitions never corrupt the wgpu swapchain or font glyph atlas.
 pub fn configure_runtime_graphics_backend() {
     let user_backend_set = std::env::var("ICED_BACKEND")
         .map(|v| !v.trim().is_empty())
@@ -58,6 +58,12 @@ pub fn configure_runtime_graphics_backend() {
 
     if is_vm_or_software_renderer() {
         std::env::set_var("ICED_BACKEND", "tiny-skia");
+        if std::env::var("MINDSET_RENDER_PROFILE")
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true)
+        {
+            std::env::set_var("MINDSET_RENDER_PROFILE", "vm");
+        }
         if std::env::var("MINDSET_LOW_OVERHEAD")
             .map(|v| v.trim().is_empty())
             .unwrap_or(true)
@@ -72,6 +78,20 @@ static DRAG_EVENT_PASS_THROUGH: AtomicBool = AtomicBool::new(false);
 static LIVE_CURSOR_X_BITS: AtomicU32 = AtomicU32::new(0);
 static LIVE_CURSOR_Y_BITS: AtomicU32 = AtomicU32::new(0);
 static LIVE_CURSOR_SEQ: AtomicU64 = AtomicU64::new(0);
+const STATE_SAVE_DEBOUNCE: Duration = Duration::from_secs(10);
+
+fn build_sysinfo_interval_stream(interval_ms: &u64) -> impl iced::futures::Stream<Item = Message> {
+    let dur = Duration::from_millis(*interval_ms);
+    let mut interval = tokio::time::interval(dur);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    iced::futures::stream::unfold((interval, true), |(mut iv, first)| async move {
+        if first {
+            iv.tick().await;
+        }
+        iv.tick().await;
+        Some((Message::SysinfoTick, (iv, false)))
+    })
+}
 
 fn record_live_cursor(pos: iced::Point) {
     LIVE_CURSOR_X_BITS.store(pos.x.to_bits(), Ordering::Relaxed);
@@ -200,7 +220,10 @@ impl LaunchOptions {
 pub enum Message {
     NoOp,
     Tick,
+    IdleClockTick,
     SysinfoTick,
+    SysinfoUpdated(system::SystemMetrics, mindset_sys::network::NetworkStatus),
+    StateFlushed,
     ScaleChanged(f32),
     BrightnessChanged(f32),
     VolumeChanged(f32),
@@ -396,13 +419,23 @@ pub enum Message {
     RefreshNetworkStatus,
     NetworkStatusUpdated(mindset_sys::network::NetworkStatus),
     ScanWifiNetworks,
-    WifiNetworksScanned(Vec<mindset_sys::network::WifiNetwork>),
+    WifiNetworksScanned(Result<Vec<mindset_sys::network::WifiNetwork>, String>),
+    WifiToggleCompleted {
+        enabled: bool,
+        status: mindset_sys::network::NetworkStatus,
+        wifi_status: mindset_sys::network::WifiStatus,
+        networks: Option<Vec<mindset_sys::network::WifiNetwork>>,
+        error: Option<String>,
+    },
     ToggleWifiMenu,
     SelectWifiNetwork(String),
     WifiPasswordInputChanged(String),
+    ToggleWifiPasswordVisibility,
     SubmitWifiConnect,
     CancelWifiConnect,
-    WifiConnectResult(Result<String, String>),
+    WifiConnectResult(Result<(String, mindset_sys::network::NetworkStatus), String>),
+    DisconnectWifi,
+    WifiDisconnectResult(Result<(String, mindset_sys::network::NetworkStatus), String>),
     // Lock Screen Auth
     LockScreenPinChanged(String),
     LockScreenPasswordChanged(String),
@@ -471,6 +504,41 @@ pub enum Message {
     SelectCompetitiveMcqOption(String, usize),
     SubmitCompetitiveMcq,
     EventOccurred(Event),
+    // Desktop, File Manager & Dock Left/Right-Click Context Menus
+    DesktopBackgroundLeftClicked,
+    DesktopIconClicked(std::path::PathBuf),
+    DesktopIconDoubleClicked(std::path::PathBuf),
+    OpenDesktopContextMenu,
+    OpenFileContextMenu {
+        path: std::path::PathBuf,
+        name: String,
+        is_dir: bool,
+        from_desktop: bool,
+    },
+    OpenDockContextMenu {
+        window_id: WindowId,
+        name: String,
+    },
+    ContextRefreshDesktop,
+    ContextNewFolderStart,
+    ContextNewFolderInput(String),
+    ContextNewFolderSubmit,
+    ContextNewStudyNote,
+    ContextOpenWallpaper,
+    ContextOpenPersonalize,
+    ContextOpenTerminal,
+    ContextOpenDisplaySettings,
+    ContextFileOpen,
+    ContextFileRenameStart,
+    ContextFileRenameInput(String),
+    ContextFileRenameSubmit,
+    ContextFileCopyPath,
+    ContextFileDelete,
+    ContextFileProperties,
+    ContextDockOpen,
+    ContextDockTogglePin,
+    ContextDockQuit,
+    ContextMenuCancel,
 }
 
 pub struct MindSetApp {
@@ -531,12 +599,17 @@ pub struct MindSetApp {
     pub browser_history_idx: usize,
     pub browser_status_note: Option<String>,
     pub network_status: mindset_sys::network::NetworkStatus,
+    pub wifi_status: mindset_sys::network::WifiStatus,
     pub nearby_networks: Vec<mindset_sys::network::WifiNetwork>,
     pub wifi_menu_open: bool,
     pub wifi_connecting_ssid: Option<String>,
     pub wifi_password_input: String,
+    pub wifi_password_visible: bool,
+    pub wifi_error: Option<String>,
     pub lock_screen: shell::lock_screen::LockScreenState,
     pub wallpaper_canvas_cache: iced::widget::canvas::Cache,
+    pub cached_wallpaper_viewport: (u32, u32),
+    pub cached_wallpaper_theme: Option<ThemeMode>,
     // Wired Intelligence & Exam Engines
     pub rag_vault: mindset_intelligence::RagVault,
     pub rag_pdf_chunks: Vec<mindset_intelligence::PdfDocumentChunk>,
@@ -573,6 +646,19 @@ pub struct MindSetApp {
     pub pending_destructive_action: Option<ai::maindy_system_bridge::MaindyOsAction>,
     pub last_focus_guard_event_ts: Option<chrono::DateTime<chrono::Utc>>,
     pub focus_guard_trie: focus_guard_core::DomainSuffixTrie,
+    // Lazy-loading & debounced persistence state (fast boot + non-blocking SQLite)
+    pub rag_vault_loaded: bool,
+    pub mcq_benchmarks_loaded: bool,
+    pub sysinfo_refresh_in_flight: bool,
+    pub pending_profile_save: bool,
+    pub pending_plan_save: bool,
+    pub last_sqlite_flush_at: Option<std::time::Instant>,
+    pub sqlite_flush_in_flight: bool,
+    // Desktop Icons, Pinned Dock & Floating Context Menu
+    pub desktop_icons: Vec<shell::context_menu::DesktopIconEntry>,
+    pub selected_desktop_icon: Option<std::path::PathBuf>,
+    pub pinned_dock_apps: std::collections::HashSet<WindowId>,
+    pub context_menu: Option<shell::context_menu::ContextMenuState>,
 }
 
 impl Default for MindSetApp {
@@ -668,9 +754,10 @@ impl MindSetApp {
         let i18n = i18n::I18n::new(i18n::AppLanguage::from_code(&profile.language_code));
         let ai_activity_log = storage.list_ai_activities(50);
 
-        let _ = rag_vault.initialize();
-        let rag_pdf_chunks = rag_vault.load_pdf_chunks_index();
-        let rag_active_file = rag_pdf_chunks.first().map(|c| c.file_name.clone());
+        // Heavy subsystems (RAG PDF chunks index, MCQ benchmark datasets, Odyssey canvas geometry)
+        // stay uninitialized at boot so boot-to-desktop stays under 1s and load lazily on first view.
+        let rag_pdf_chunks = Vec::new();
+        let rag_active_file = None;
 
         let personalization =
             mindset_intelligence::PersonalizationEngine::new(storage.db_path().to_path_buf())
@@ -686,11 +773,7 @@ impl MindSetApp {
             .get_unresolved_mistakes(None)
             .unwrap_or_default();
 
-        let mut mcq_generator = mindset_core::agent::CompetitiveMcqGenerator::new();
-        let bench_dir = std::path::Path::new("tests/benchmarks/mcq_datasets");
-        if bench_dir.exists() {
-            let _ = mcq_generator.load_benchmarks(bench_dir);
-        }
+        let mcq_generator = mindset_core::agent::CompetitiveMcqGenerator::new();
         let mut study_capsules = ai::MaindySystemBridge::load_saved_capsules();
         if is_live_demo && study_capsules.is_empty() {
             let cap1 = ai::MaindySystemBridge::build_capsule(
@@ -738,6 +821,7 @@ impl MindSetApp {
             installed_ids: installed_ms_ids,
             ..Default::default()
         };
+        let initial_theme = core.preferences.theme;
 
         Self {
             core,
@@ -813,13 +897,18 @@ impl MindSetApp {
             browser_history: vec!["https://www.youtube.com".to_string()],
             browser_history_idx: 0,
             browser_status_note: None,
-            network_status: mindset_sys::network::NetworkManager::get_status(),
+            network_status: mindset_sys::network::NetworkStatus::default(),
+            wifi_status: mindset_sys::network::WifiStatus::Disconnected,
             nearby_networks: Vec::new(),
             wifi_menu_open: false,
             wifi_connecting_ssid: None,
             wifi_password_input: String::new(),
+            wifi_password_visible: false,
+            wifi_error: None,
             lock_screen: shell::lock_screen::LockScreenState::default(),
             wallpaper_canvas_cache: iced::widget::canvas::Cache::default(),
+            cached_wallpaper_viewport: (1280, 800),
+            cached_wallpaper_theme: Some(initial_theme),
             rag_vault,
             rag_pdf_chunks,
             rag_active_file,
@@ -856,6 +945,17 @@ impl MindSetApp {
             focus_guard_trie: focus_guard_core::DomainSuffixTrie::from_policy(
                 &focus_guard_core::PolicyConfig::default(),
             ),
+            rag_vault_loaded: false,
+            mcq_benchmarks_loaded: false,
+            sysinfo_refresh_in_flight: false,
+            pending_profile_save: false,
+            pending_plan_save: false,
+            last_sqlite_flush_at: None,
+            sqlite_flush_in_flight: false,
+            desktop_icons: shell::context_menu::scan_desktop_icons(),
+            selected_desktop_icon: None,
+            pinned_dock_apps: shell::dock::default_pinned_apps(),
+            context_menu: None,
         }
     }
 
@@ -893,6 +993,93 @@ impl MindSetApp {
             self.cursor_position = read_live_cursor();
             self.last_cursor_seq = seq;
         }
+    }
+
+    /// Lazily initializes RAG Vault storage & PDF chunk index only when Study Reader or Maindy opens.
+    pub fn ensure_rag_vault_loaded(&mut self) {
+        if !self.rag_vault_loaded {
+            self.rag_vault_loaded = true;
+            let _ = self.rag_vault.initialize();
+            self.rag_pdf_chunks = self.rag_vault.load_pdf_chunks_index();
+            if self.rag_active_file.is_none() {
+                self.rag_active_file = self.rag_pdf_chunks.first().map(|c| c.file_name.clone());
+            }
+        }
+    }
+
+    /// Lazily loads competitive exam MCQ datasets on demand instead of slowing initial boot.
+    pub fn ensure_mcq_benchmarks_loaded(&mut self) {
+        if !self.mcq_benchmarks_loaded {
+            self.mcq_benchmarks_loaded = true;
+            let bench_dir = std::path::Path::new("tests/benchmarks/mcq_datasets");
+            if bench_dir.exists() {
+                let _ = self.mcq_generator.load_benchmarks(bench_dir);
+            }
+        }
+    }
+
+    /// Marks profile/plan state for debounced persistence (flushed at most once per 10s unless forced).
+    fn queue_debounced_save(&mut self, profile: bool, plan: bool, force: bool) -> Task<Message> {
+        if profile {
+            self.pending_profile_save = true;
+        }
+        if plan {
+            self.pending_plan_save = true;
+        }
+        self.flush_persistent_state(force)
+    }
+
+    /// Persists dirty profile/plan state asynchronously off the UI thread at most once per 10s,
+    /// or immediately when `force` is `true` (e.g., capsule completion).
+    pub fn flush_persistent_state(&mut self, force: bool) -> Task<Message> {
+        if !self.pending_profile_save && !self.pending_plan_save {
+            return Task::none();
+        }
+        if !force {
+            if self.sqlite_flush_in_flight {
+                return Task::none();
+            }
+            if let Some(last) = self.last_sqlite_flush_at {
+                if last.elapsed() < STATE_SAVE_DEBOUNCE {
+                    return Task::none();
+                }
+            }
+        }
+
+        let save_prof = self.pending_profile_save.then(|| self.profile.clone());
+        let save_plan = self.pending_plan_save.then(|| self.core.exam_plan.clone());
+        self.pending_profile_save = false;
+        self.pending_plan_save = false;
+        self.last_sqlite_flush_at = Some(std::time::Instant::now());
+        self.sqlite_flush_in_flight = true;
+
+        let storage = self.storage.clone();
+        Task::perform(
+            async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(p) = &save_prof {
+                        let _ = storage.save_profile(p);
+                    }
+                    if let Some(plan) = &save_plan {
+                        let _ = storage.save_capsule_plan(plan);
+                    }
+                })
+                .await;
+            },
+            |()| Message::StateFlushed,
+        )
+    }
+
+    fn flush_persistent_state_sync(&mut self) {
+        if self.pending_profile_save {
+            let _ = self.storage.save_profile(&self.profile);
+            self.pending_profile_save = false;
+        }
+        if self.pending_plan_save {
+            let _ = self.storage.save_capsule_plan(&self.core.exam_plan);
+            self.pending_plan_save = false;
+        }
+        self.last_sqlite_flush_at = Some(std::time::Instant::now());
     }
 
     pub fn new() -> (Self, Task<Message>) {
@@ -949,7 +1136,7 @@ impl MindSetApp {
             Message::ModelsDiscovered,
         );
         let network_task = Task::perform(
-            async { mindset_sys::network::NetworkManager::get_status() },
+            async { mindset_sys::network::NetworkManager::get_status_async().await },
             Message::NetworkStatusUpdated,
         );
 
@@ -1668,6 +1855,7 @@ impl MindSetApp {
         match message {
             Message::NoOp => {}
             Message::Tick => {
+                let prev_sessions = self.core.pomodoro.completed_sessions;
                 self.core.tick(1);
                 if self.lock_screen.lockout_seconds_remaining > 0 {
                     self.lock_screen.lockout_seconds_remaining -= 1;
@@ -1691,9 +1879,58 @@ impl MindSetApp {
                     self.island_width_spring.set_target(tw);
                     self.island_height_spring.set_target(th);
                 }
+                if self.core.pomodoro.completed_sessions > prev_sessions {
+                    return self.queue_debounced_save(false, true, true);
+                }
+                if self.pending_profile_save || self.pending_plan_save {
+                    return self.flush_persistent_state(false);
+                }
+            }
+            Message::IdleClockTick => {
+                if self.pending_profile_save || self.pending_plan_save {
+                    return self.flush_persistent_state(false);
+                }
             }
             Message::SysinfoTick => {
-                self.sysinfo.refresh();
+                if self.sysinfo_refresh_in_flight {
+                    return Task::none();
+                }
+                self.sysinfo_refresh_in_flight = true;
+                let sys_handle = self.sysinfo.sys_handle();
+                let include_processes = self.core.wm.is_open(WindowId::SystemMonitor);
+                let prev_ollama = (
+                    self.sysinfo.metrics.ollama_detected,
+                    self.sysinfo.metrics.ollama_rss_mb,
+                );
+                return Task::perform(
+                    async move {
+                        let metrics_fut = tokio::task::spawn_blocking(move || {
+                            system::SysinfoCollector::collect_snapshot(
+                                &sys_handle,
+                                include_processes,
+                                prev_ollama,
+                            )
+                        });
+                        let net_fut = mindset_sys::network::NetworkManager::get_status_async();
+                        let (metrics_res, net) = tokio::join!(metrics_fut, net_fut);
+                        let metrics =
+                            metrics_res.unwrap_or_else(|_| system::SystemMetrics::default());
+                        (metrics, net)
+                    },
+                    |(metrics, status)| Message::SysinfoUpdated(metrics, status),
+                );
+            }
+            Message::SysinfoUpdated(metrics, status) => {
+                self.sysinfo_refresh_in_flight = false;
+                self.sysinfo.metrics = metrics;
+                if !matches!(
+                    self.wifi_status,
+                    mindset_sys::network::WifiStatus::Scanning
+                        | mindset_sys::network::WifiStatus::Connecting(_)
+                ) {
+                    self.wifi_status = status.to_wifi_status();
+                }
+                self.network_status = status;
                 self.poll_focus_guard_events();
                 if self.sysinfo.metrics.ollama_detected {
                     self.system.ollama_status = system::OllamaStatus::Online;
@@ -1702,10 +1939,12 @@ impl MindSetApp {
                 } else {
                     self.system.ollama_status = system::OllamaStatus::Idle;
                 }
-                return Task::perform(
-                    async { mindset_sys::network::NetworkManager::get_status() },
-                    Message::NetworkStatusUpdated,
-                );
+            }
+            Message::StateFlushed => {
+                self.sqlite_flush_in_flight = false;
+                if self.pending_profile_save || self.pending_plan_save {
+                    return self.flush_persistent_state(false);
+                }
             }
             Message::ScaleChanged(scale) => {
                 self.core.preferences.set_ui_scale(scale);
@@ -1717,6 +1956,10 @@ impl MindSetApp {
                 self.core.preferences.set_volume(val);
             }
             Message::ThemeSelected(mode) => {
+                if self.core.preferences.theme != mode {
+                    self.wallpaper_canvas_cache.clear();
+                }
+                self.cached_wallpaper_theme = Some(mode);
                 self.core.preferences.theme = mode;
                 self.profile.theme_mode = match mode {
                     mindset_core::ThemeMode::AlpineGlass => "AlpineMatteLight".to_string(),
@@ -1724,15 +1967,72 @@ impl MindSetApp {
                     mindset_core::ThemeMode::VioletNebula => "VioletNebula".to_string(),
                     mindset_core::ThemeMode::SolarAmber => "SolarAmber".to_string(),
                 };
-                let _ = self.storage.save_profile(&self.profile);
+                return self.queue_debounced_save(true, false, false);
             }
             Message::ToggleWifi => {
                 self.core.preferences.toggle_wifi();
                 let enabled = self.core.preferences.wifi_enabled;
-                let _ = mindset_sys::network::NetworkManager::set_wifi_enabled(enabled);
+                self.wifi_error = None;
+                if enabled {
+                    self.wifi_status = mindset_sys::network::WifiStatus::Scanning;
+                } else {
+                    self.wifi_status = mindset_sys::network::WifiStatus::Disabled;
+                    self.wifi_connecting_ssid = None;
+                    self.wifi_password_input.clear();
+                    self.wifi_password_visible = false;
+                    self.nearby_networks.clear();
+                }
                 return Task::perform(
-                    async { mindset_sys::network::NetworkManager::get_status() },
-                    Message::NetworkStatusUpdated,
+                    async move {
+                        match mindset_sys::network::NetworkManager::set_wifi_enabled_async(enabled)
+                            .await
+                        {
+                            Ok(mut ws) => {
+                                let networks = if enabled {
+                                    match mindset_sys::network::NetworkManager::scan_networks_async(
+                                    )
+                                    .await
+                                    {
+                                        Ok(list) => Some(list),
+                                        Err(e) => {
+                                            ws = mindset_sys::network::WifiStatus::Error(e);
+                                            None
+                                        }
+                                    }
+                                } else {
+                                    None
+                                };
+                                let status =
+                                    mindset_sys::network::NetworkManager::get_status_async().await;
+                                if enabled
+                                    && !matches!(ws, mindset_sys::network::WifiStatus::Error(_))
+                                {
+                                    ws = status.to_wifi_status();
+                                }
+                                Message::WifiToggleCompleted {
+                                    enabled,
+                                    status,
+                                    wifi_status: ws,
+                                    networks,
+                                    error: None,
+                                }
+                            }
+                            Err(err) => {
+                                let status =
+                                    mindset_sys::network::NetworkManager::get_status_async().await;
+                                Message::WifiToggleCompleted {
+                                    enabled,
+                                    status,
+                                    wifi_status: mindset_sys::network::WifiStatus::Error(
+                                        err.clone(),
+                                    ),
+                                    networks: None,
+                                    error: Some(err),
+                                }
+                            }
+                        }
+                    },
+                    |msg| msg,
                 );
             }
             Message::ToggleBluetooth => {
@@ -1762,6 +2062,19 @@ impl MindSetApp {
                 self.core.preferences.toggle_desktop();
             }
             Message::OpenWindow(id) => {
+                match id {
+                    WindowId::StudyReader => {
+                        self.ensure_rag_vault_loaded();
+                    }
+                    WindowId::LayaAiChat => {
+                        self.ensure_rag_vault_loaded();
+                        self.ensure_mcq_benchmarks_loaded();
+                    }
+                    WindowId::OdysseyMap => {
+                        self.odyssey_map_state.ensure_initialized();
+                    }
+                    _ => {}
+                }
                 self.core.wm.open(id);
                 self.core.wm.close_overlays();
                 if let Some(win) = self.core.wm.get_window_mut(id) {
@@ -1770,6 +2083,9 @@ impl MindSetApp {
                 if id == WindowId::StudyReader && !self.tunnel_vision_active {
                     self.tunnel_vision_active = true;
                     self.tunnel_vision_spring.set_target(0.0);
+                }
+                if id == WindowId::SystemMonitor {
+                    return self.update(Message::SysinfoTick);
                 }
             }
             Message::CloseWindow(id) => {
@@ -2067,6 +2383,9 @@ impl MindSetApp {
                 }
             }
             Message::ToggleOverlay(overlay) => {
+                if overlay == ActiveOverlay::OdysseyMap {
+                    self.odyssey_map_state.ensure_initialized();
+                }
                 self.core.wm.toggle_overlay(overlay);
                 if self.core.wm.active_overlay != ActiveOverlay::None {
                     self.collapse_island();
@@ -2075,6 +2394,7 @@ impl MindSetApp {
             }
             Message::CloseOverlays => {
                 self.core.wm.close_overlays();
+                self.context_menu = None;
                 self.collapse_island();
                 self.maindy_drawer_open = false;
             }
@@ -2086,7 +2406,9 @@ impl MindSetApp {
                 self.lock_screen.pin_input.clear();
                 self.lock_screen.password_input.clear();
                 self.lock_screen.error_message = None;
-                let _ = self.storage.save_profile(&self.profile);
+                self.pending_profile_save = true;
+                self.flush_persistent_state_sync();
+                self.storage.checkpoint_wal();
                 self.collapse_island();
                 self.maindy_drawer_open = false;
                 self.core.wm.close_overlays();
@@ -2098,7 +2420,9 @@ impl MindSetApp {
                 );
             }
             Message::SystemReboot => {
-                let _ = self.storage.save_profile(&self.profile);
+                self.pending_profile_save = true;
+                self.flush_persistent_state_sync();
+                self.storage.checkpoint_wal();
                 self.core.wm.close_overlays();
                 self.collapse_island();
                 #[cfg(target_os = "linux")]
@@ -2115,7 +2439,9 @@ impl MindSetApp {
                 );
             }
             Message::SystemPowerOff => {
-                let _ = self.storage.save_profile(&self.profile);
+                self.pending_profile_save = true;
+                self.flush_persistent_state_sync();
+                self.storage.checkpoint_wal();
                 self.core.wm.close_overlays();
                 #[cfg(target_os = "linux")]
                 {
@@ -2156,6 +2482,7 @@ impl MindSetApp {
                     format!("Study time recorded for {}", target),
                     "⏱️",
                 );
+                return self.queue_debounced_save(false, true, false);
             }
             Message::ToggleTask(id) => {
                 self.core.tasks.toggle_task(&id);
@@ -2227,10 +2554,12 @@ impl MindSetApp {
                 }
             }
             Message::CompleteStage(node_id) => {
+                self.odyssey_map_state.ensure_initialized();
                 if self.core.odyssey.complete_stage(&node_id) {
                     self.audio_player.play_chime();
                     self.odyssey_map_state.static_road_cache.clear();
                     self.odyssey_map_state.dynamic_ambient_cache.clear();
+                    return self.queue_debounced_save(false, true, true);
                 }
             }
             Message::MindfulStayFocused => {
@@ -2313,6 +2642,7 @@ impl MindSetApp {
                     self.last_parsed_query = Some(parsed_q.clone());
                     let grounded_prefix =
                         ai::persona::ThanglishParser::format_academic_prompt(&parsed_q);
+                    self.ensure_rag_vault_loaded();
                     let rag_query = if let Some(sec) = &parsed_q.section {
                         format!("{} {}", sec, prompt)
                     } else {
@@ -2642,7 +2972,7 @@ impl MindSetApp {
                 }
             }
             Message::BootSplashTick => {
-                let dt = if std::env::var("MINDSET_LOW_OVERHEAD").ok().as_deref() == Some("1") {
+                let dt = if is_low_vram_or_vm_mode() {
                     0.045
                 } else {
                     0.033
@@ -2900,6 +3230,8 @@ impl MindSetApp {
                 self.maindy_screen = screen;
             }
             Message::OpenStudyCapsule(id) => {
+                self.ensure_rag_vault_loaded();
+                self.ensure_mcq_benchmarks_loaded();
                 let resolved_id = if id.trim().is_empty() {
                     self.active_capsule_id
                         .clone()
@@ -2929,6 +3261,8 @@ impl MindSetApp {
                 self.capsule_hint_open = !self.capsule_hint_open;
             }
             Message::ExplainCapsuleStepInTutor(prompt) => {
+                self.ensure_rag_vault_loaded();
+                self.ensure_mcq_benchmarks_loaded();
                 self.maindy_screen = apps::ai_tutor::MaindyScreen::TutorStudio;
                 self.core.wm.open(WindowId::LayaAiChat);
                 self.chat_input = prompt;
@@ -3186,6 +3520,9 @@ impl MindSetApp {
                         "⚠️",
                     );
                 }
+                if passed {
+                    return self.queue_debounced_save(true, true, true);
+                }
             }
             Message::StartOllama => {
                 let res = ai::OllamaEngine::start_local_ollama();
@@ -3307,23 +3644,31 @@ impl MindSetApp {
             }
             Message::SetThemeMode(theme_str) => {
                 self.profile.theme_mode = theme_str.clone();
-                if theme_str == "AlpineMatteLight" {
-                    self.core.preferences.theme = mindset_core::ThemeMode::AlpineGlass;
+                let next_theme = if theme_str == "AlpineMatteLight" {
+                    mindset_core::ThemeMode::AlpineGlass
                 } else {
-                    self.core.preferences.theme = mindset_core::ThemeMode::DarkSpace;
+                    mindset_core::ThemeMode::DarkSpace
+                };
+                if self.core.preferences.theme != next_theme {
+                    self.wallpaper_canvas_cache.clear();
                 }
-                let _ = self.storage.save_profile(&self.profile);
+                self.cached_wallpaper_theme = Some(next_theme);
+                self.core.preferences.theme = next_theme;
+                return self.queue_debounced_save(true, false, false);
             }
             Message::SetMildMotion(enabled) => {
                 self.profile.mild_motion_enabled = enabled;
-                let _ = self.storage.save_profile(&self.profile);
+                return self.queue_debounced_save(true, false, false);
             }
             Message::SetWallpaperPreset(path_str) => {
                 self.profile.wallpaper_path = path_str.clone();
-                let _ = self.storage.save_profile(&self.profile);
                 if std::path::Path::new(&path_str).exists() {
                     self.wallpaper_handle = Some(iced::widget::image::Handle::from_path(&path_str));
+                } else {
+                    self.wallpaper_handle = None;
                 }
+                self.wallpaper_canvas_cache.clear();
+                return self.queue_debounced_save(true, false, false);
             }
             Message::SelectCustomWallpaper => {
                 return Task::perform(
@@ -3341,15 +3686,16 @@ impl MindSetApp {
             Message::CustomWallpaperSelected(opt_path) => {
                 if let Some(path) = opt_path {
                     self.profile.wallpaper_path = path.clone();
-                    let _ = self.storage.save_profile(&self.profile);
                     self.wallpaper_handle = Some(iced::widget::image::Handle::from_path(path));
+                    self.wallpaper_canvas_cache.clear();
+                    return self.queue_debounced_save(true, false, false);
                 }
             }
             Message::SetMapTheme(theme_name) => {
                 self.profile.map_theme = theme_name;
-                let _ = self.storage.save_profile(&self.profile);
                 self.odyssey_map_state.static_road_cache.clear();
                 self.odyssey_map_state.dynamic_ambient_cache.clear();
+                return self.queue_debounced_save(true, false, false);
             }
             Message::HoverOdysseyNode(opt) => {
                 if self.odyssey_map_state.hovered_node != opt {
@@ -3367,6 +3713,8 @@ impl MindSetApp {
                 self.odyssey_map_state.static_road_cache.clear();
             }
             Message::LaunchOdysseyNode(node_id) => {
+                self.odyssey_map_state.ensure_initialized();
+                self.ensure_rag_vault_loaded();
                 self.core.odyssey.embark(&node_id);
                 self.audio_player.play_chime();
                 self.core.wm.open(WindowId::StudyReader);
@@ -3391,22 +3739,21 @@ impl MindSetApp {
                 };
                 self.last_anim_instant = Some(now);
 
-                for spring in &mut self.dock_springs {
-                    if !spring.is_at_rest() {
-                        spring.update(dt);
-                    }
-                }
-                if !self.maindy_spring.is_at_rest() {
-                    self.maindy_spring.update(dt);
-                }
-                if !self.island_width_spring.is_at_rest() {
-                    self.island_width_spring.update(dt);
-                }
-                if !self.island_height_spring.is_at_rest() {
-                    self.island_height_spring.update(dt);
-                }
-                if !self.tunnel_vision_spring.is_at_rest() {
-                    self.tunnel_vision_spring.update(dt);
+                let dock_active = mindset_motion::step_active(&mut self.dock_springs, dt);
+                let mut ui_springs = [
+                    self.maindy_spring,
+                    self.island_width_spring,
+                    self.island_height_spring,
+                    self.tunnel_vision_spring,
+                ];
+                let ui_active = mindset_motion::step_active(&mut ui_springs, dt);
+                self.maindy_spring = ui_springs[0];
+                self.island_width_spring = ui_springs[1];
+                self.island_height_spring = ui_springs[2];
+                self.tunnel_vision_spring = ui_springs[3];
+
+                if !dock_active && !ui_active {
+                    self.last_anim_instant = None;
                 }
                 if let Some(rem) = self.smoke_frames_remaining.as_mut() {
                     if *rem <= 1 {
@@ -3801,16 +4148,15 @@ impl MindSetApp {
                     &energy_level,
                     hours,
                 );
-                let _ = self.storage.save_capsule_plan(&self.core.exam_plan);
                 self.core.toast_queue.push(
                     "Schedule Adapted",
                     format!("Today's capsule budget tuned for {energy_level} ({hours:.1}h)."),
                     "📅",
                 );
+                return self.queue_debounced_save(false, true, false);
             }
             Message::AutoHealMissedDay => {
                 mindset_core::CapsulePlanner::auto_heal_missed_day(&mut self.core.exam_plan, 1);
-                let _ = self.storage.save_capsule_plan(&self.core.exam_plan);
                 self.core.toast_queue.push(
                     "Zero-Guilt Auto-Heal",
                     format!(
@@ -3819,6 +4165,7 @@ impl MindSetApp {
                     ),
                     "🛡️",
                 );
+                return self.queue_debounced_save(false, true, false);
             }
             Message::YouTubeSearchChanged(q) => {
                 self.youtube_study.search_query = q;
@@ -4041,41 +4388,147 @@ impl MindSetApp {
             // Wi-Fi & Network Manager
             Message::RefreshNetworkStatus => {
                 return Task::perform(
-                    async { mindset_sys::network::NetworkManager::get_status() },
+                    async { mindset_sys::network::NetworkManager::get_status_async().await },
                     Message::NetworkStatusUpdated,
                 );
             }
             Message::NetworkStatusUpdated(status) => {
+                if !matches!(
+                    self.wifi_status,
+                    mindset_sys::network::WifiStatus::Scanning
+                        | mindset_sys::network::WifiStatus::Connecting(_)
+                ) {
+                    self.wifi_status = if !self.core.preferences.wifi_enabled {
+                        mindset_sys::network::WifiStatus::Disabled
+                    } else {
+                        status.to_wifi_status()
+                    };
+                }
                 self.network_status = status;
             }
+            Message::WifiToggleCompleted {
+                enabled,
+                status,
+                wifi_status,
+                networks,
+                error,
+            } => {
+                self.network_status = status;
+                if enabled {
+                    if let Some(nets) = networks {
+                        self.nearby_networks = nets;
+                    }
+                } else {
+                    self.nearby_networks.clear();
+                }
+                self.wifi_error = error.clone();
+                self.wifi_status = wifi_status;
+                if let Some(err) = error {
+                    self.core.toast_queue.push("Wi-Fi Notice", err, "⚠️");
+                }
+            }
             Message::ScanWifiNetworks => {
-                return Task::perform(
-                    async { mindset_sys::network::NetworkManager::scan_networks() },
-                    Message::WifiNetworksScanned,
-                );
+                if self.core.preferences.wifi_enabled && !self.core.preferences.airplane_mode {
+                    self.wifi_status = mindset_sys::network::WifiStatus::Scanning;
+                    self.wifi_error = None;
+                    return Task::perform(
+                        async { mindset_sys::network::NetworkManager::scan_networks_async().await },
+                        Message::WifiNetworksScanned,
+                    );
+                }
             }
-            Message::WifiNetworksScanned(nets) => {
-                self.nearby_networks = nets;
-            }
+            Message::WifiNetworksScanned(res) => match res {
+                Ok(nets) => {
+                    let active_info = nets
+                        .iter()
+                        .find(|n| n.in_use)
+                        .map(|n| (n.ssid.clone(), n.signal));
+                    self.nearby_networks = nets;
+                    self.wifi_error = None;
+                    if !matches!(
+                        self.wifi_status,
+                        mindset_sys::network::WifiStatus::Connecting(_)
+                    ) {
+                        if let Some((ssid, signal)) = active_info {
+                            self.network_status.connected_ssid = Some(ssid.clone());
+                            self.network_status.signal_percent = signal;
+                            self.wifi_status =
+                                mindset_sys::network::WifiStatus::Connected { ssid, signal };
+                        } else if !self.core.preferences.wifi_enabled {
+                            self.wifi_status = mindset_sys::network::WifiStatus::Disabled;
+                        } else {
+                            self.wifi_status = self.network_status.to_wifi_status();
+                        }
+                    }
+                }
+                Err(err) => {
+                    self.wifi_error = Some(err.clone());
+                    self.wifi_status = mindset_sys::network::WifiStatus::Error(err);
+                }
+            },
             Message::ToggleWifiMenu => {
                 self.wifi_menu_open = !self.wifi_menu_open;
-                if self.wifi_menu_open {
+                if self.wifi_menu_open
+                    && self.core.preferences.wifi_enabled
+                    && !self.core.preferences.airplane_mode
+                {
+                    self.wifi_status = mindset_sys::network::WifiStatus::Scanning;
+                    self.wifi_error = None;
                     return Task::perform(
-                        async { mindset_sys::network::NetworkManager::scan_networks() },
+                        async { mindset_sys::network::NetworkManager::scan_networks_async().await },
                         Message::WifiNetworksScanned,
                     );
                 }
             }
             Message::SelectWifiNetwork(ssid) => {
-                self.wifi_connecting_ssid = Some(ssid);
-                self.wifi_password_input.clear();
+                let open_match = self
+                    .nearby_networks
+                    .iter()
+                    .find(|n| n.ssid == ssid)
+                    .map(|n| (!n.is_secured(), n.security.clone(), n.in_use));
+
+                self.wifi_error = None;
+                self.wifi_password_visible = false;
+
+                if let Some((true, sec, false)) = open_match {
+                    self.wifi_connecting_ssid = Some(ssid.clone());
+                    self.wifi_password_input.clear();
+                    self.wifi_status = mindset_sys::network::WifiStatus::Connecting(ssid.clone());
+                    return Task::perform(
+                        async move {
+                            mindset_sys::network::NetworkManager::connect_async(
+                                &ssid,
+                                None,
+                                Some(&sec),
+                            )
+                            .await
+                        },
+                        Message::WifiConnectResult,
+                    );
+                } else {
+                    self.wifi_connecting_ssid = Some(ssid);
+                    self.wifi_password_input.clear();
+                }
             }
             Message::WifiPasswordInputChanged(pwd) => {
                 self.wifi_password_input = pwd;
+                self.wifi_error = None;
+            }
+            Message::ToggleWifiPasswordVisibility => {
+                self.wifi_password_visible = !self.wifi_password_visible;
             }
             Message::CancelWifiConnect => {
                 self.wifi_connecting_ssid = None;
                 self.wifi_password_input.clear();
+                self.wifi_password_visible = false;
+                self.wifi_error = None;
+                if matches!(
+                    self.wifi_status,
+                    mindset_sys::network::WifiStatus::Error(_)
+                        | mindset_sys::network::WifiStatus::Connecting(_)
+                ) {
+                    self.wifi_status = self.network_status.to_wifi_status();
+                }
             }
             Message::SubmitWifiConnect => {
                 if let Some(ssid) = self.wifi_connecting_ssid.clone() {
@@ -4084,36 +4537,79 @@ impl MindSetApp {
                     } else {
                         Some(self.wifi_password_input.clone())
                     };
+                    let security = self
+                        .nearby_networks
+                        .iter()
+                        .find(|n| n.ssid == ssid)
+                        .map(|n| n.security.clone());
+                    self.wifi_status = mindset_sys::network::WifiStatus::Connecting(ssid.clone());
+                    self.wifi_error = None;
                     return Task::perform(
                         async move {
-                            mindset_sys::network::NetworkManager::connect(
+                            mindset_sys::network::NetworkManager::connect_async(
                                 &ssid,
                                 password.as_deref(),
+                                security.as_deref(),
                             )
+                            .await
                         },
                         Message::WifiConnectResult,
                     );
                 }
             }
-            Message::WifiConnectResult(res) => {
-                self.wifi_connecting_ssid = None;
-                self.wifi_password_input.clear();
-                match res {
-                    Ok(msg) => {
-                        self.core.toast_queue.push("Wi-Fi Connected", msg, "📶");
-                    }
-                    Err(err) => {
-                        self.core.toast_queue.push("Wi-Fi Notice", err, "⚠️");
-                    }
+            Message::WifiConnectResult(res) => match res {
+                Ok((msg, status)) => {
+                    self.wifi_connecting_ssid = None;
+                    self.wifi_password_input.clear();
+                    self.wifi_password_visible = false;
+                    self.wifi_error = None;
+                    self.network_status = status;
+                    self.wifi_status = self.network_status.to_wifi_status();
+                    self.core.toast_queue.push("Wi-Fi Connected", msg, "📶");
+                    return Task::perform(
+                        async { mindset_sys::network::NetworkManager::scan_networks_async().await },
+                        Message::WifiNetworksScanned,
+                    );
                 }
+                Err(err) => {
+                    self.wifi_error = Some(err.clone());
+                    self.wifi_status = mindset_sys::network::WifiStatus::Error(err.clone());
+                    self.core.toast_queue.push("Wi-Fi Notice", err, "⚠️");
+                }
+            },
+            Message::DisconnectWifi => {
+                self.wifi_error = None;
                 return Task::perform(
-                    async { mindset_sys::network::NetworkManager::get_status() },
-                    Message::NetworkStatusUpdated,
+                    async { mindset_sys::network::NetworkManager::disconnect_async().await },
+                    Message::WifiDisconnectResult,
                 );
             }
+            Message::WifiDisconnectResult(res) => match res {
+                Ok((msg, status)) => {
+                    self.network_status = status;
+                    self.wifi_status = self.network_status.to_wifi_status();
+                    self.core.toast_queue.push("Wi-Fi Disconnected", msg, "📶");
+                    return Task::perform(
+                        async { mindset_sys::network::NetworkManager::scan_networks_async().await },
+                        Message::WifiNetworksScanned,
+                    );
+                }
+                Err(err) => {
+                    self.wifi_error = Some(err.clone());
+                    self.wifi_status = mindset_sys::network::WifiStatus::Error(err);
+                }
+            },
             Message::EventOccurred(Event::Window(window::Event::Resized(size))) => {
                 self.wm_interaction
                     .set_screen_dimensions(size.width, size.height);
+                let next_vp = (
+                    size.width.round().max(1.0) as u32,
+                    size.height.round().max(1.0) as u32,
+                );
+                if next_vp != self.cached_wallpaper_viewport {
+                    self.cached_wallpaper_viewport = next_vp;
+                    self.wallpaper_canvas_cache.clear();
+                }
                 for win in &mut self.core.wm.windows {
                     if win.mode == WindowMode::Normal {
                         self.wm_interaction.clamp_window(win);
@@ -4322,6 +4818,7 @@ impl MindSetApp {
             }
             Message::IngestPdfPath(opt_path) => {
                 if let Some(path) = opt_path {
+                    self.ensure_rag_vault_loaded();
                     match self.rag_vault.ingest_pdf(&path) {
                         Ok(chunks) => {
                             let fname = chunks.first().map(|c| c.file_name.clone()).or_else(|| {
@@ -4351,6 +4848,7 @@ impl MindSetApp {
                 }
             }
             Message::Zone3PrevPage => {
+                self.ensure_rag_vault_loaded();
                 if let Some(active) = &self.rag_active_file {
                     let has_chunks = self.rag_pdf_chunks.iter().any(|c| &c.file_name == active);
                     if has_chunks {
@@ -4365,6 +4863,7 @@ impl MindSetApp {
                 }
             }
             Message::Zone3NextPage => {
+                self.ensure_rag_vault_loaded();
                 if let Some(active) = &self.rag_active_file {
                     let max_pg = self
                         .rag_pdf_chunks
@@ -4392,6 +4891,7 @@ impl MindSetApp {
                 self.rag_current_page = 1;
             }
             Message::Zone3SearchChanged(q) => {
+                self.ensure_rag_vault_loaded();
                 self.rag_query_input = q;
                 if self.rag_query_input.trim().is_empty() {
                     self.rag_citations.clear();
@@ -4599,6 +5099,7 @@ impl MindSetApp {
                 topic,
                 count,
             } => {
+                self.ensure_mcq_benchmarks_loaded();
                 let paper_res = match target {
                     mindset_core::agent::ExamTarget::JeeMain
                     | mindset_core::agent::ExamTarget::JeeAdvanced => {
@@ -4655,6 +5156,302 @@ impl MindSetApp {
                     self.mcq_report = Some(report);
                 }
             }
+            Message::DesktopBackgroundLeftClicked => {
+                self.core.wm.close_overlays();
+                self.context_menu = None;
+                self.selected_desktop_icon = None;
+                self.collapse_island();
+                self.maindy_drawer_open = false;
+            }
+            Message::DesktopIconClicked(path) => {
+                self.core.wm.close_overlays();
+                self.context_menu = None;
+                self.selected_desktop_icon = Some(path);
+            }
+            Message::DesktopIconDoubleClicked(path) => {
+                self.core.wm.close_overlays();
+                self.context_menu = None;
+                self.selected_desktop_icon = Some(path.clone());
+                apps::file_explorer::open_external_path(&path);
+                self.core.wm.open(WindowId::FileVault);
+            }
+            Message::OpenDesktopContextMenu => {
+                self.sync_live_cursor();
+                self.collapse_island();
+                self.maindy_drawer_open = false;
+                self.context_menu = Some(shell::context_menu::ContextMenuState::new(
+                    shell::context_menu::ContextMenuTarget::DesktopEmpty,
+                    self.cursor_position,
+                ));
+                self.core.wm.active_overlay = ActiveOverlay::ContextMenu;
+            }
+            Message::OpenFileContextMenu {
+                path,
+                name,
+                is_dir,
+                from_desktop,
+            } => {
+                self.sync_live_cursor();
+                self.collapse_island();
+                self.maindy_drawer_open = false;
+                if from_desktop {
+                    self.selected_desktop_icon = Some(path.clone());
+                }
+                self.context_menu = Some(shell::context_menu::ContextMenuState::new(
+                    shell::context_menu::ContextMenuTarget::FileItem {
+                        path,
+                        name,
+                        is_dir,
+                        from_desktop,
+                    },
+                    self.cursor_position,
+                ));
+                self.core.wm.active_overlay = ActiveOverlay::ContextMenu;
+            }
+            Message::OpenDockContextMenu { window_id, name } => {
+                self.sync_live_cursor();
+                self.collapse_island();
+                self.maindy_drawer_open = false;
+                let is_running = self.core.wm.is_open(window_id);
+                let is_pinned = self.pinned_dock_apps.contains(&window_id);
+                self.context_menu = Some(shell::context_menu::ContextMenuState::new(
+                    shell::context_menu::ContextMenuTarget::DockApp {
+                        window_id,
+                        name,
+                        is_running,
+                        is_pinned,
+                    },
+                    self.cursor_position,
+                ));
+                self.core.wm.active_overlay = ActiveOverlay::ContextMenu;
+            }
+            Message::ContextRefreshDesktop => {
+                self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                self.wallpaper_canvas_cache.clear();
+                self.odyssey_map_state.static_road_cache.clear();
+                self.odyssey_map_state.dynamic_ambient_cache.clear();
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+                self.core.toast_queue.push(
+                    "Desktop Refreshed",
+                    format!("Scanned {} desktop items.", self.desktop_icons.len()),
+                    "✨",
+                );
+            }
+            Message::ContextNewFolderStart => {
+                if let Some(cm) = &mut self.context_menu {
+                    cm.inline_new_folder_active = true;
+                    cm.inline_new_folder_input = "New Study Folder".to_string();
+                }
+            }
+            Message::ContextNewFolderInput(val) => {
+                if let Some(cm) = &mut self.context_menu {
+                    cm.inline_new_folder_input = val;
+                }
+            }
+            Message::ContextNewFolderSubmit => {
+                let raw_name = self
+                    .context_menu
+                    .as_ref()
+                    .map(|c| c.inline_new_folder_input.clone())
+                    .unwrap_or_else(|| "New Folder".to_string());
+                let dir = shell::context_menu::desktop_dir();
+                match shell::context_menu::create_folder_in(&dir, &raw_name) {
+                    Ok(created) => {
+                        self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                        self.selected_desktop_icon = Some(created);
+                        apps::file_explorer::refresh_current_dir();
+                    }
+                    Err(e) => {
+                        self.core.toast_queue.warning("New Folder", e, None, None);
+                    }
+                }
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+            }
+            Message::ContextNewStudyNote => {
+                let dir = shell::context_menu::desktop_dir();
+                match shell::context_menu::create_study_note_in(&dir) {
+                    Ok(created) => {
+                        self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                        self.selected_desktop_icon = Some(created.clone());
+                        apps::file_explorer::open_external_path(&created);
+                        self.core.wm.open(WindowId::FileVault);
+                    }
+                    Err(e) => {
+                        self.core
+                            .toast_queue
+                            .warning("New Study Note", e, None, None);
+                    }
+                }
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+            }
+            Message::ContextOpenWallpaper => {
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+                self.core.preferences.set_active_tab_index(0);
+                self.core.wm.open(WindowId::Settings);
+            }
+            Message::ContextOpenPersonalize => {
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+                self.core.preferences.set_active_tab_index(0);
+                self.core.wm.open(WindowId::Settings);
+            }
+            Message::ContextOpenTerminal => {
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+                shell::context_menu::spawn_terminal_in_dir(&shell::context_menu::desktop_dir());
+            }
+            Message::ContextOpenDisplaySettings => {
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+                self.core.preferences.set_active_tab_index(5);
+                self.core.wm.open(WindowId::Settings);
+            }
+            Message::ContextFileOpen => {
+                if let Some(cm) = self.context_menu.take() {
+                    if let shell::context_menu::ContextMenuTarget::FileItem { path, .. } = cm.target
+                    {
+                        apps::file_explorer::open_external_path(&path);
+                        self.core.wm.open(WindowId::FileVault);
+                    }
+                }
+                self.core.wm.close_overlays();
+            }
+            Message::ContextFileRenameStart => {
+                if let Some(cm) = &mut self.context_menu {
+                    if let shell::context_menu::ContextMenuTarget::FileItem { path, name, .. } =
+                        &cm.target
+                    {
+                        cm.inline_rename_target = Some(path.clone());
+                        cm.inline_rename_input = name.clone();
+                    }
+                }
+            }
+            Message::ContextFileRenameInput(val) => {
+                if let Some(cm) = &mut self.context_menu {
+                    cm.inline_rename_input = val;
+                }
+            }
+            Message::ContextFileRenameSubmit => {
+                if let Some(cm) = self.context_menu.take() {
+                    if let Some(target_path) = cm.inline_rename_target {
+                        match shell::context_menu::rename_entry(
+                            &target_path,
+                            &cm.inline_rename_input,
+                        ) {
+                            Ok(new_path) => {
+                                self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                                if self.selected_desktop_icon.as_deref()
+                                    == Some(target_path.as_path())
+                                {
+                                    self.selected_desktop_icon = Some(new_path);
+                                }
+                                apps::file_explorer::refresh_current_dir();
+                            }
+                            Err(e) => {
+                                self.core
+                                    .toast_queue
+                                    .warning("Rename Failed", e, None, None);
+                            }
+                        }
+                    }
+                }
+                self.core.wm.close_overlays();
+            }
+            Message::ContextFileCopyPath => {
+                let copied_path = self.context_menu.take().and_then(|cm| match cm.target {
+                    shell::context_menu::ContextMenuTarget::FileItem { path, .. } => {
+                        Some(path.display().to_string())
+                    }
+                    _ => None,
+                });
+                self.core.wm.close_overlays();
+                if let Some(path_str) = copied_path {
+                    self.core
+                        .toast_queue
+                        .push("Path Copied", path_str.clone(), "📋");
+                    return iced::clipboard::write(path_str);
+                }
+            }
+            Message::ContextFileDelete => {
+                if let Some(cm) = self.context_menu.take() {
+                    if let shell::context_menu::ContextMenuTarget::FileItem { path, .. } = cm.target
+                    {
+                        match shell::context_menu::move_to_trash_or_delete(&path) {
+                            Ok(msg) => {
+                                if self.selected_desktop_icon.as_deref() == Some(path.as_path()) {
+                                    self.selected_desktop_icon = None;
+                                }
+                                self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                                apps::file_explorer::refresh_current_dir();
+                                self.core.toast_queue.push("Item Removed", msg, "🗑️");
+                            }
+                            Err(e) => {
+                                self.core
+                                    .toast_queue
+                                    .warning("Delete Failed", e, None, None);
+                            }
+                        }
+                    }
+                }
+                self.core.wm.close_overlays();
+            }
+            Message::ContextFileProperties => {
+                if let Some(cm) = &mut self.context_menu {
+                    if let shell::context_menu::ContextMenuTarget::FileItem { path, .. } =
+                        &cm.target
+                    {
+                        cm.properties_info =
+                            Some(shell::context_menu::compute_file_properties(path));
+                    }
+                }
+            }
+            Message::ContextDockOpen => {
+                if let Some(cm) = self.context_menu.take() {
+                    if let shell::context_menu::ContextMenuTarget::DockApp { window_id, .. } =
+                        cm.target
+                    {
+                        self.core.wm.close_overlays();
+                        if window_id == WindowId::SearchBrowser {
+                            return self.update(Message::LaunchMindSetBrowser(None));
+                        }
+                        self.core.wm.open(window_id);
+                        return Task::none();
+                    }
+                }
+                self.core.wm.close_overlays();
+            }
+            Message::ContextDockTogglePin => {
+                if let Some(cm) = self.context_menu.take() {
+                    if let shell::context_menu::ContextMenuTarget::DockApp { window_id, .. } =
+                        cm.target
+                    {
+                        if self.pinned_dock_apps.contains(&window_id) {
+                            self.pinned_dock_apps.remove(&window_id);
+                        } else {
+                            self.pinned_dock_apps.insert(window_id);
+                        }
+                    }
+                }
+                self.core.wm.close_overlays();
+            }
+            Message::ContextDockQuit => {
+                if let Some(cm) = self.context_menu.take() {
+                    if let shell::context_menu::ContextMenuTarget::DockApp { window_id, .. } =
+                        cm.target
+                    {
+                        self.core.wm.close(window_id);
+                    }
+                }
+                self.core.wm.close_overlays();
+            }
+            Message::ContextMenuCancel => {
+                self.context_menu = None;
+                self.core.wm.close_overlays();
+            }
             Message::EventOccurred(_) => {}
         }
 
@@ -4676,6 +5473,16 @@ impl MindSetApp {
 
         // 1. Dynamic Top Menu Bar
         let is_audio_playing = self.audio_player.is_playing;
+        let wifi_ui = shell::control_center::WifiUiState {
+            network_status: &self.network_status,
+            wifi_status: &self.wifi_status,
+            nearby_networks: &self.nearby_networks,
+            wifi_menu_open: self.wifi_menu_open,
+            wifi_connecting_ssid: self.wifi_connecting_ssid.as_deref(),
+            wifi_password_input: &self.wifi_password_input,
+            wifi_password_visible: self.wifi_password_visible,
+            wifi_error: self.wifi_error.as_deref(),
+        };
         let top_bar = shell::top_bar::view(
             &self.core,
             palette,
@@ -4683,6 +5490,7 @@ impl MindSetApp {
             is_audio_playing,
             self.tunnel_vision_active,
             &self.network_status,
+            &self.wifi_status,
         );
 
         // 2. Base View: Student OS Desktop vs Fullscreen Today Dashboard
@@ -4700,6 +5508,8 @@ impl MindSetApp {
                 &self.odyssey_map_state,
                 &self.search_query,
                 self.wallpaper_handle.as_ref(),
+                &self.desktop_icons,
+                self.selected_desktop_icon.as_deref(),
                 palette,
                 self.tunnel_vision_active,
                 self.hud_visible,
@@ -4736,7 +5546,7 @@ impl MindSetApp {
                             &self.browser_url,
                             self.browser_focus_shield,
                             self.browser_status_note.as_deref(),
-                            &self.network_status,
+                            wifi_ui,
                             &self.rag_pdf_chunks,
                             self.rag_active_file.as_deref(),
                             self.rag_current_page,
@@ -4808,6 +5618,7 @@ impl MindSetApp {
                             &self.core,
                             &dock_scales,
                             self.hovered_dock_index,
+                            &self.pinned_dock_apps,
                             palette,
                             &neu,
                         ),
@@ -4874,16 +5685,15 @@ impl MindSetApp {
             &self.feynman_input,
             self.excuse_selected_answer,
             &self.pending_agent_action,
-            &self.network_status,
-            &self.nearby_networks,
-            self.wifi_menu_open,
-            self.wifi_connecting_ssid.as_deref(),
-            &self.wifi_password_input,
+            wifi_ui,
             &self.lock_screen,
             &self.profile,
             self.active_exam_evaluation.as_ref(),
             self.exam_eval_status.as_deref(),
             self.hud_visible,
+            self.context_menu.as_ref(),
+            self.wm_interaction.screen_width,
+            self.wm_interaction.screen_height,
         );
 
         // 7. Toast Notifications
@@ -4900,6 +5710,8 @@ impl MindSetApp {
             &self.island_search_query,
             self.audio_player.is_playing,
             palette,
+            &self.network_status,
+            &self.wifi_status,
         ))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -4991,18 +5803,45 @@ impl MindSetApp {
         }
     }
 
+    /// Returns `true` when any UI spring animator is currently transitioning and requires display frames.
+    pub fn any_spring_active(&self) -> bool {
+        mindset_motion::any_active(&self.dock_springs)
+            || mindset_motion::any_active(&[
+                self.tunnel_vision_spring,
+                self.maindy_spring,
+                self.island_width_spring,
+                self.island_height_spring,
+            ])
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
-        // Zero-Idle-Waste: Run time subscription only at 1 Hz for clock/pomodoro,
-        // and every 4 seconds for sysinfo. window::frames() is subscribed ONLY when
-        // springs are actively in motion (!is_at_rest()). When springs settle,
-        // the frame subscription drops, maintaining strict 0% CPU idle usage.
+        let low_overhead = is_low_vram_or_vm_mode();
+        let fast_countdown = self.core.has_active_countdowns()
+            || self.lock_screen.lockout_seconds_remaining > 0
+            || self.island_mode == shell::dynamic_island::IslandMode::MaindySpeaking;
+        let live_sysinfo = self.core.wm.is_open(WindowId::SystemMonitor)
+            || self.core.wm.is_open(WindowId::Settings)
+            || matches!(
+                self.core.wm.active_overlay,
+                ActiveOverlay::ControlCenter | ActiveOverlay::SystemMenu
+            )
+            || self.island_mode == shell::dynamic_island::IslandMode::ControlCenter
+            || self.wifi_menu_open;
+
+        // Zero-Idle-Waste: Poll 1 Hz only while active countdowns/toasts/TTS run; at idle,
+        // refresh top-bar minute clock every 30s and system telemetry every 30s instead of 1-4s.
+        let clock_sub = if fast_countdown {
+            iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick)
+        } else {
+            iced::time::every(Duration::from_secs(30)).map(|_| Message::IdleClockTick)
+        };
+        let sysinfo_ms: u64 = if live_sysinfo { 2000 } else { 30_000 };
+
         let mut subs = vec![
-            iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick),
-            iced::time::every(Duration::from_secs(4)).map(|_| Message::SysinfoTick),
+            clock_sub,
+            Subscription::run_with(sysinfo_ms, build_sysinfo_interval_stream),
             event::listen_with(filter_runtime_event),
         ];
-
-        let low_overhead = std::env::var("MINDSET_LOW_OVERHEAD").ok().as_deref() == Some("1");
 
         // Liquidmorphic boot animation timer (only while boot splash is active)
         if self.boot_splash.is_active {
@@ -5027,13 +5866,7 @@ impl MindSetApp {
             );
         }
 
-        let springs_moving = !self.tunnel_vision_spring.is_at_rest()
-            || !self.maindy_spring.is_at_rest()
-            || !self.island_width_spring.is_at_rest()
-            || !self.island_height_spring.is_at_rest()
-            || self.dock_springs.iter().any(|s| !s.is_at_rest());
-
-        if springs_moving || self.smoke_frames_remaining.is_some() {
+        if self.any_spring_active() || self.smoke_frames_remaining.is_some_and(|r| r > 0) {
             subs.push(window::frames().map(Message::AnimationFrame));
         }
 
@@ -5045,6 +5878,8 @@ impl MindSetApp {
 mod tests {
     use super::*;
     use iced::Point;
+
+    static CURSOR_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn temp_app(tag: &str) -> (MindSetApp, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!(
@@ -5265,6 +6100,8 @@ mod tests {
 
     #[test]
     fn test_window_drag_lifecycle() {
+        let _cursor_guard = CURSOR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
         let (mut app, dir) = temp_app("drag");
         let id = WindowId::StudyReader;
         let _ = app.update(Message::OpenWindow(id));
@@ -5272,6 +6109,7 @@ mod tests {
 
         let initial_win = app.core.wm.get_window(id).unwrap().clone();
         app.cursor_position = Point::new(initial_win.x + 50.0, initial_win.y + 15.0);
+        app.last_cursor_seq = LIVE_CURSOR_SEQ.load(Ordering::Relaxed);
 
         let _ = app.update(Message::StartWindowDrag(id));
         assert!(app.wm_interaction.dragging.is_some());
@@ -5325,6 +6163,8 @@ mod tests {
 
     #[test]
     fn test_desktop_widget_drag_and_repositioning() {
+        let _cursor_guard = CURSOR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
         let (mut app, dir) = temp_app("wdrag");
         app.core.wm.widget_layout.reset();
         let widget_id = mindset_core::DesktopWidgetId::ScholarBriefing;
@@ -5332,6 +6172,7 @@ mod tests {
         let initial_widget = app.core.wm.get_widget_placement(widget_id).unwrap().clone();
 
         app.cursor_position = Point::new(initial_widget.x + 20.0, initial_widget.y + 10.0);
+        app.last_cursor_seq = LIVE_CURSOR_SEQ.load(Ordering::Relaxed);
 
         let _ = app.update(Message::StartWidgetDrag(widget_id));
         assert!(app.wm_interaction.dragging_widget.is_some());
@@ -6284,10 +7125,25 @@ mod tests {
         let prev_wgpu = std::env::var_os("WGPU_ADAPTER_NAME");
         let prev_force = std::env::var_os("MINDSET_FORCE_GPU");
         let prev_low = std::env::var_os("MINDSET_LOW_OVERHEAD");
+        let prev_profile = std::env::var_os("MINDSET_RENDER_PROFILE");
 
         std::env::remove_var("ICED_BACKEND");
         std::env::remove_var("MINDSET_FORCE_GPU");
+        std::env::remove_var("MINDSET_RENDER_PROFILE");
         std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe (LLVM 19.1.7, 256 bits)");
+        configure_runtime_graphics_backend();
+        assert_eq!(
+            std::env::var("ICED_BACKEND").ok().as_deref(),
+            Some("tiny-skia")
+        );
+        assert_eq!(
+            std::env::var("MINDSET_RENDER_PROFILE").ok().as_deref(),
+            Some("vm")
+        );
+
+        std::env::remove_var("ICED_BACKEND");
+        std::env::remove_var("WGPU_ADAPTER_NAME");
+        std::env::set_var("MINDSET_RENDER_PROFILE", "vm");
         configure_runtime_graphics_backend();
         assert_eq!(
             std::env::var("ICED_BACKEND").ok().as_deref(),
@@ -6313,6 +7169,10 @@ mod tests {
         match prev_low {
             Some(v) => std::env::set_var("MINDSET_LOW_OVERHEAD", v),
             None => std::env::remove_var("MINDSET_LOW_OVERHEAD"),
+        }
+        match prev_profile {
+            Some(v) => std::env::set_var("MINDSET_RENDER_PROFILE", v),
+            None => std::env::remove_var("MINDSET_RENDER_PROFILE"),
         }
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -6342,6 +7202,7 @@ mod tests {
 
     #[test]
     fn test_filter_runtime_event_suppresses_hover_cursor_redraws() {
+        let _cursor_guard = CURSOR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
         let win_id = window::Id::unique();
         let hover = Event::Mouse(mouse::Event::CursorMoved {
@@ -6373,5 +7234,144 @@ mod tests {
             )))
         ));
         assert!(!DRAG_EVENT_PASS_THROUGH.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn test_motion_frame_subscription_stops_when_springs_settle() {
+        let (mut app, dir) = temp_app("idle_motion");
+        assert!(!app.any_spring_active());
+
+        let _ = app.update(Message::DockHovered(Some(1)));
+        assert!(app.any_spring_active());
+
+        let mut ts = std::time::Instant::now();
+        for _ in 0..180 {
+            ts += std::time::Duration::from_millis(16);
+            let _ = app.update(Message::AnimationFrame(ts));
+        }
+        // Hover target 1.35 has settled -> frame polling stops while cursor hovers steadily
+        assert!(!app.any_spring_active());
+        assert!((app.dock_springs[1].position - 1.35).abs() < 0.001);
+        assert!(app.last_anim_instant.is_none());
+
+        // Leaving dock triggers spring motion back to 1.0, then unsubscribes once settled
+        let _ = app.update(Message::DockHovered(None));
+        assert!(app.any_spring_active());
+        let mut t = ts;
+        for _ in 0..180 {
+            t += std::time::Duration::from_millis(16);
+            let _ = app.update(Message::AnimationFrame(t));
+        }
+        assert!(!app.any_spring_active());
+        assert!((app.dock_springs[1].position - 1.0).abs() < 0.001);
+        assert!(app.last_anim_instant.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_lazy_heavy_views_and_sqlite_debounce() {
+        let (mut app, dir) = temp_app("lazy_debounce");
+
+        // Heavy modules stay deferred at initial boot
+        assert!(!app.rag_vault_loaded);
+        assert!(!app.mcq_benchmarks_loaded);
+        assert!(!app.odyssey_map_state.is_geometry_loaded);
+
+        // Opening heavy views triggers on-demand initialization once
+        let _ = app.update(Message::OpenWindow(WindowId::OdysseyMap));
+        assert!(app.odyssey_map_state.is_geometry_loaded);
+        let _ = app.update(Message::OpenWindow(WindowId::StudyReader));
+        assert!(app.rag_vault_loaded);
+        let _ = app.update(Message::OpenWindow(WindowId::LayaAiChat));
+        assert!(app.mcq_benchmarks_loaded);
+
+        // Debounce skips frequent intermediate writes within 10s
+        app.last_sqlite_flush_at = Some(std::time::Instant::now());
+        let _ = app.queue_debounced_save(true, true, false);
+        assert!(app.pending_profile_save);
+        assert!(app.pending_plan_save);
+
+        // Forced flush (e.g., capsule completion) drains dirty state immediately
+        let _ = app.queue_debounced_save(false, false, true);
+        assert!(!app.pending_profile_save);
+        assert!(!app.pending_plan_save);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_desktop_file_dock_context_menus() {
+        let _guard = CURSOR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut app, dir) = temp_app("context_menus");
+
+        // 1. Clamp coordinates cleanly inside screen bounds
+        let clamped = shell::context_menu::clamp_menu_position(
+            iced::Point::new(1900.0, 1060.0),
+            1280.0,
+            800.0,
+            236.0,
+            290.0,
+        );
+        assert!(clamped.x <= 1280.0 - 236.0);
+        assert!(clamped.y <= 800.0 - 290.0);
+        assert!(clamped.x >= 14.0 && clamped.y >= 46.0);
+
+        // 2. Desktop right-click opens ActiveOverlay::ContextMenu; left-click dismisses it & clears icon selection
+        app.selected_desktop_icon = Some(dir.join("note.md"));
+        let _ = app.update(Message::OpenDesktopContextMenu);
+        assert_eq!(app.core.wm.active_overlay, ActiveOverlay::ContextMenu);
+        assert!(app.context_menu.is_some());
+
+        let _ = app.update(Message::DesktopBackgroundLeftClicked);
+        assert_eq!(app.core.wm.active_overlay, ActiveOverlay::None);
+        assert!(app.context_menu.is_none());
+        assert!(app.selected_desktop_icon.is_none());
+
+        // 3. File operations: create folder, create study note, rename, properties, trash/delete
+        let folder = shell::context_menu::create_folder_in(&dir, "Physics Lab").unwrap();
+        assert!(folder.is_dir());
+        let note = shell::context_menu::create_study_note_in(&dir).unwrap();
+        assert!(note.is_file());
+        let renamed = shell::context_menu::rename_entry(&note, "Electrostatics.md").unwrap();
+        assert!(renamed.is_file());
+        let props = shell::context_menu::compute_file_properties(&renamed);
+        assert_eq!(props.name, "Electrostatics.md");
+        assert!(props.kind.contains("MD"));
+
+        let trash_dir = dir.join(".trash");
+        let trash_msg =
+            shell::context_menu::move_to_trash_or_delete_with_root(&renamed, Some(&trash_dir))
+                .unwrap();
+        assert!(trash_msg.contains("Trash"));
+        assert!(!renamed.exists());
+
+        // 4. Dock right-click context menu: Unpin, Pin, and Quit running app
+        app.core.wm.open(WindowId::Scratchpad);
+        assert!(app.core.wm.is_open(WindowId::Scratchpad));
+        assert!(app.pinned_dock_apps.contains(&WindowId::Scratchpad));
+
+        let _ = app.update(Message::OpenDockContextMenu {
+            window_id: WindowId::Scratchpad,
+            name: "Scratchpad".to_string(),
+        });
+        assert_eq!(app.core.wm.active_overlay, ActiveOverlay::ContextMenu);
+        let _ = app.update(Message::ContextDockTogglePin);
+        assert!(!app.pinned_dock_apps.contains(&WindowId::Scratchpad));
+
+        let _ = app.update(Message::OpenDockContextMenu {
+            window_id: WindowId::Scratchpad,
+            name: "Scratchpad".to_string(),
+        });
+        let _ = app.update(Message::ContextDockQuit);
+        assert!(!app.core.wm.is_open(WindowId::Scratchpad));
+
+        // 5. Desktop icon click selects; double-click opens FileVault
+        let _ = app.update(Message::DesktopIconClicked(folder.clone()));
+        assert_eq!(app.selected_desktop_icon.as_ref(), Some(&folder));
+        let _ = app.update(Message::DesktopIconDoubleClicked(folder.clone()));
+        assert!(app.core.wm.is_open(WindowId::FileVault));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

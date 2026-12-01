@@ -22,6 +22,7 @@ const VM_DMI_MARKERS: &[&str] = &[
 const SOFTWARE_RENDERER_MARKERS: &[&str] = &[
     "llvmpipe",
     "lavapipe",
+    "lvp_icd",
     "swiftshader",
     "swrast",
     "softpipe",
@@ -53,6 +54,27 @@ pub fn is_software_gl_env_value(val: &str) -> bool {
     let lower = val.trim().to_ascii_lowercase();
     matches!(lower.as_str(), "1" | "true" | "yes" | "on")
         || is_vm_or_software_renderer_marker(&lower)
+}
+
+/// Pure, side-effect-free evaluation including `MINDSET_RENDER_PROFILE`.
+pub fn detect_vm_or_software_with_profile(
+    render_profile: Option<&str>,
+    dmi_texts: &[&str],
+    cmdline: Option<&str>,
+    libgl_always_software: Option<&str>,
+    wgpu_adapter_name: Option<&str>,
+    mesa_driver_override: Option<&str>,
+) -> bool {
+    if render_profile.is_some_and(|p| p.trim().eq_ignore_ascii_case("vm")) {
+        return true;
+    }
+    detect_vm_or_software_from(
+        dmi_texts,
+        cmdline,
+        libgl_always_software,
+        wgpu_adapter_name,
+        mesa_driver_override,
+    )
 }
 
 /// Pure, side-effect-free evaluation of VM / software-renderer indicators.
@@ -96,9 +118,9 @@ pub fn detect_vm_or_software_from(
     false
 }
 
-/// Inspects DMI metadata (on Linux `/sys/class/dmi/id/product_name`, `sys_vendor`,
-/// `board_vendor`, `/proc/cmdline`) and `LIBGL_ALWAYS_SOFTWARE` / `WGPU_ADAPTER_NAME` /
-/// `MESA_LOADER_DRIVER_OVERRIDE` for VM or software renderer indicators.
+/// Inspects `MINDSET_RENDER_PROFILE`, DMI metadata (on Linux `/sys/class/dmi/id/product_name`,
+/// `sys_vendor`, `board_vendor`, `/proc/cmdline`), and `LIBGL_ALWAYS_SOFTWARE` /
+/// `WGPU_ADAPTER_NAME` / `MESA_LOADER_DRIVER_OVERRIDE` for VM or software renderer indicators.
 pub fn is_vm_or_software_renderer() -> bool {
     #[cfg(target_os = "linux")]
     let (dmi_owned, cmdline_owned): (Vec<String>, Option<String>) = {
@@ -118,12 +140,17 @@ pub fn is_vm_or_software_renderer() -> bool {
     #[cfg(not(target_os = "linux"))]
     let (dmi_owned, cmdline_owned): (Vec<String>, Option<String>) = (Vec::new(), None);
 
+    let render_profile = std::env::var("MINDSET_RENDER_PROFILE").ok();
     let dmi_refs: Vec<&str> = dmi_owned.iter().map(String::as_str).collect();
     let libgl = std::env::var("LIBGL_ALWAYS_SOFTWARE").ok();
     let wgpu_adapter = std::env::var("WGPU_ADAPTER_NAME").ok();
-    let mesa_driver = std::env::var("MESA_LOADER_DRIVER_OVERRIDE").ok();
+    let mesa_driver = std::env::var("MESA_LOADER_DRIVER_OVERRIDE")
+        .ok()
+        .or_else(|| std::env::var("GALLIUM_DRIVER").ok())
+        .or_else(|| std::env::var("VK_ICD_FILENAMES").ok());
 
-    detect_vm_or_software_from(
+    detect_vm_or_software_with_profile(
+        render_profile.as_deref(),
         &dmi_refs,
         cmdline_owned.as_deref(),
         libgl.as_deref(),
@@ -132,9 +159,12 @@ pub fn is_vm_or_software_renderer() -> bool {
     )
 }
 
-/// Returns `true` when low-VRAM / low-overhead mode or a VM/software renderer is active.
+/// Returns `true` when `MINDSET_RENDER_PROFILE=vm`, `MINDSET_LOW_OVERHEAD=1`, or a VM/software renderer is active.
 pub fn is_low_vram_or_vm_mode() -> bool {
-    std::env::var("MINDSET_LOW_OVERHEAD").ok().as_deref() == Some("1")
+    std::env::var("MINDSET_RENDER_PROFILE")
+        .ok()
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("vm"))
+        || std::env::var("MINDSET_LOW_OVERHEAD").ok().as_deref() == Some("1")
         || is_vm_or_software_renderer()
 }
 
@@ -187,6 +217,23 @@ mod tests {
             Some("BOOT_IMAGE=/vmlinuz quiet"),
             Some("0"),
             Some("NVIDIA GeForce RTX 4060"),
+            None
+        ));
+
+        assert!(detect_vm_or_software_with_profile(
+            Some("vm"),
+            &["Dell XPS 15"],
+            Some("BOOT_IMAGE=/vmlinuz quiet"),
+            None,
+            None,
+            None
+        ));
+        assert!(!detect_vm_or_software_with_profile(
+            Some("native"),
+            &["Dell XPS 15"],
+            Some("BOOT_IMAGE=/vmlinuz quiet"),
+            None,
+            None,
             None
         ));
     }

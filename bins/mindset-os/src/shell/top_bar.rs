@@ -109,6 +109,7 @@ pub fn view<'a>(
     _is_audio_playing: bool,
     _tunnel_vision_active: bool,
     network_status: &'a mindset_sys::network::NetworkStatus,
+    wifi_status: &'a mindset_sys::network::WifiStatus,
 ) -> Element<'a, Message> {
     // ------------------------------------------------------------------------
     // Zone 1: Left Section (Prominent "MS OS" Monogram + Active App Name)
@@ -246,13 +247,33 @@ pub fn view<'a>(
         .color(palette.text_primary);
 
     let wifi_icon = if core.preferences.airplane_mode {
-        "✈️"
-    } else if !core.preferences.wifi_enabled {
-        "❌"
-    } else if network_status.connected_ssid.is_none() {
-        "⚠️"
+        "✈️".to_string()
+    } else if !core.preferences.wifi_enabled
+        || matches!(wifi_status, mindset_sys::network::WifiStatus::Disabled)
+    {
+        "❌".to_string()
     } else {
-        "📶"
+        match wifi_status {
+            mindset_sys::network::WifiStatus::Connecting(ref target) => format!(
+                "⏳ {}",
+                crate::shell::control_center::truncate_ellipsis(target, 10)
+            ),
+            mindset_sys::network::WifiStatus::Scanning => "🔄".to_string(),
+            mindset_sys::network::WifiStatus::Connected { ref ssid, .. } => format!(
+                "📶 {}",
+                crate::shell::control_center::truncate_ellipsis(ssid, 10)
+            ),
+            _ => {
+                if let Some(ref ssid) = network_status.connected_ssid {
+                    format!(
+                        "📶 {}",
+                        crate::shell::control_center::truncate_ellipsis(ssid, 10)
+                    )
+                } else {
+                    "⚠️".to_string()
+                }
+            }
+        }
     };
     let wifi_btn = button(text(wifi_icon).size(11).color(palette.text_primary))
         .on_press(Message::ToggleOverlay(ActiveOverlay::ControlCenter))

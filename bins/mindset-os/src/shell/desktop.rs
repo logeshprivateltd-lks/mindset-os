@@ -52,6 +52,8 @@ pub fn view<'a>(
     odyssey_state: &'a super::odyssey_map::OdysseyMapState,
     _search_query: &'a str,
     _wallpaper_handle: Option<&'a iced::widget::image::Handle>,
+    desktop_icons: &'a [super::context_menu::DesktopIconEntry],
+    selected_desktop_icon: Option<&'a std::path::Path>,
     palette: ThemePalette,
     tunnel_vision_active: bool,
     hud_visible: bool,
@@ -93,36 +95,134 @@ pub fn view<'a>(
 
     // True Open Wallpaper Desktop Canvas (elementary OS + Deepin hybrid):
     // Keeps wallpaper visible across >70% of screen while pinning at most 2 compact
-    // Neomorphic Side HUD widgets (Active Capsule + Streak & Focus). Heavy views
-    // launch as floating windows from the Dock.
-    if !hud_visible {
-        return container(px_space(0.0, 0.0))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
+    // Neomorphic Side HUD widgets (Active Capsule + Streak & Focus) and ~/Desktop icons.
+    let icons_panel = render_desktop_icons(desktop_icons, selected_desktop_icon, palette);
+
+    let canvas_body: Element<'a, Message> = if !hud_visible {
+        container(
+            row![h_space(), icons_panel]
+                .width(Length::Fill)
+                .align_y(Alignment::Start),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(iced::Padding {
+            top: 16.0,
+            right: 24.0,
+            bottom: 88.0,
+            left: 20.0,
+        })
+        .into()
+    } else {
+        let side_hud_col = column![
+            render_active_capsule_hud_widget(core, profile, capsules, palette, &neu),
+            render_streak_focus_hud_widget(core, capsules, palette, &neu),
+        ]
+        .spacing(12)
+        .width(310);
+
+        container(
+            row![side_hud_col, h_space(), icons_panel]
+                .width(Length::Fill)
+                .align_y(Alignment::Start),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(iced::Padding {
+            top: 16.0,
+            right: 24.0,
+            bottom: 88.0, // Clear floating dock
+            left: 20.0,
+        })
+        .into()
+    };
+
+    mouse_area(canvas_body)
+        .on_press(Message::DesktopBackgroundLeftClicked)
+        .on_right_press(Message::OpenDesktopContextMenu)
+        .into()
+}
+
+fn render_desktop_icons<'a>(
+    desktop_icons: &'a [super::context_menu::DesktopIconEntry],
+    selected_desktop_icon: Option<&'a std::path::Path>,
+    palette: ThemePalette,
+) -> Element<'a, Message> {
+    if desktop_icons.is_empty() {
+        return px_space(0.0, 0.0).into();
     }
 
-    let side_hud_col = column![
-        render_active_capsule_hud_widget(core, profile, capsules, palette, &neu),
-        render_streak_focus_hud_widget(core, capsules, palette, &neu),
-    ]
-    .spacing(12)
-    .width(310);
+    let mut cols = row![].spacing(10).align_y(Alignment::Start);
+    for chunk in desktop_icons.chunks(5) {
+        let mut col = column![].spacing(10).align_x(Alignment::Center);
+        for entry in chunk {
+            let is_selected = selected_desktop_icon == Some(entry.path.as_path());
+            let glyph = if entry.is_dir {
+                "📁"
+            } else {
+                match entry.extension.as_str() {
+                    "pdf" => "📕",
+                    "pptx" | "ppt" => "📊",
+                    "md" | "txt" | "notes" => "📝",
+                    "rs" => "🦀",
+                    _ => "📄",
+                }
+            };
+            let bg = if is_selected {
+                Color {
+                    a: 0.28,
+                    ..palette.accent
+                }
+            } else {
+                Color::from_rgba(0.0, 0.0, 0.0, 0.22)
+            };
+            let border_color = if is_selected {
+                palette.accent
+            } else {
+                Color::from_rgba(1.0, 1.0, 1.0, 0.14)
+            };
 
-    container(
-        row![side_hud_col, h_space()]
-            .width(Length::Fill)
-            .align_y(Alignment::Start),
-    )
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .padding(iced::Padding {
-        top: 16.0,
-        right: 24.0,
-        bottom: 88.0, // Clear floating dock
-        left: 20.0,
-    })
-    .into()
+            let tile = container(
+                column![
+                    text(glyph).size(26),
+                    text(entry.name.as_str())
+                        .size(11)
+                        .color(Color::WHITE)
+                        .align_x(Alignment::Center),
+                ]
+                .spacing(4)
+                .align_x(Alignment::Center),
+            )
+            .width(86)
+            .padding([8, 6])
+            .align_x(Alignment::Center)
+            .style(move |_t| container::Style {
+                background: Some(iced::Background::Color(bg)),
+                border: iced::Border {
+                    color: border_color,
+                    width: if is_selected { 1.5 } else { 1.0 },
+                    radius: 10.0.into(),
+                },
+                ..Default::default()
+            });
+
+            let interactive = mouse_area(tile)
+                .interaction(mouse::Interaction::Pointer)
+                .on_press(Message::DesktopIconClicked(entry.path.clone()))
+                .on_double_click(Message::DesktopIconDoubleClicked(entry.path.clone()))
+                .on_right_press(Message::OpenFileContextMenu {
+                    path: entry.path.clone(),
+                    name: entry.name.clone(),
+                    is_dir: entry.is_dir,
+                    from_desktop: true,
+                });
+
+            col = col.push(interactive);
+        }
+        cols = cols.push(col);
+    }
+
+    cols.into()
 }
 
 /// Compact Neomorphic Side HUD Widget #1: Active Study Capsule & Safe Non-Overflow CTA.

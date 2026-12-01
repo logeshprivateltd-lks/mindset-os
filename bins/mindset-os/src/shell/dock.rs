@@ -27,10 +27,30 @@ const DOCK_OUTER_RADIUS: f32 = 22.0;
 const DOCK_SHELL_PADDING: f32 = 10.0;
 const DOCK_INNER_ICON_RADIUS: f32 = DOCK_OUTER_RADIUS - DOCK_SHELL_PADDING; // Exact concentric 12.0px
 
+pub fn default_pinned_apps() -> std::collections::HashSet<WindowId> {
+    [
+        WindowId::Today,
+        WindowId::StudyReader,
+        WindowId::LayaAiChat,
+        WindowId::OdysseyMap,
+        WindowId::Scratchpad,
+        WindowId::Tasks,
+        WindowId::SearchBrowser,
+        WindowId::YouTubeStudy,
+        WindowId::MindStore,
+        WindowId::FileVault,
+        WindowId::SystemMonitor,
+        WindowId::Settings,
+    ]
+    .into_iter()
+    .collect()
+}
+
 pub fn view<'a>(
     core: &'a MindSetCoreState,
     dock_scales: &[f32],
     hovered_index: Option<usize>,
+    pinned_apps: &std::collections::HashSet<WindowId>,
     palette: ThemePalette,
     _neu: &NeuPalette,
 ) -> Element<'a, Message> {
@@ -217,6 +237,10 @@ pub fn view<'a>(
         let font_size = (16.0 * scale).round();
 
         let is_open = core.wm.is_open(id);
+        let is_pinned = pinned_apps.contains(&id);
+        if !is_pinned && !is_open {
+            continue;
+        }
         let is_active = core.wm.active_window() == Some(id);
         let win = core.wm.get_window(id);
         let is_minimized = win.is_some_and(|w| w.mode == WindowMode::Minimized);
@@ -285,7 +309,11 @@ pub fn view<'a>(
 
         let area = mouse_area(btn)
             .on_enter(Message::DockHovered(Some(item_idx)))
-            .on_exit(Message::DockHovered(None));
+            .on_exit(Message::DockHovered(None))
+            .on_right_press(Message::OpenDockContextMenu {
+                window_id: id,
+                name: name.to_string(),
+            });
 
         dock_items = dock_items.push(area);
     }

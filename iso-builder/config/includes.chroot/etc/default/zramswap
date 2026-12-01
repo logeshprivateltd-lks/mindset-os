@@ -1,0 +1,4 @@
+# Compressed in-RAM swap for 4 GB VMs & RAM-booted Live USBs (zero host disk I/O)
+ALGO=zstd
+PERCENT=50
+PRIORITY=100

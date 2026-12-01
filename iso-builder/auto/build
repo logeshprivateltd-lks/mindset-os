@@ -4,3 +4,4 @@ set -e
 unset MKSQUASHFS_OPTIONS 2>/dev/null || true
 
 lb build noauto "${@}"
+

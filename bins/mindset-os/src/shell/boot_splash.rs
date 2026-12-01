@@ -120,7 +120,7 @@ impl<'a> Program<Message, iced::Theme, iced::Renderer> for BootSplashProgram<'a>
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
-        let low_overhead = std::env::var("MINDSET_LOW_OVERHEAD").ok().as_deref() == Some("1");
+        let low_overhead = crate::is_low_vram_or_vm_mode();
 
         let geom = self.state.cache.draw(renderer, bounds.size(), |frame| {
             let w = bounds.width;

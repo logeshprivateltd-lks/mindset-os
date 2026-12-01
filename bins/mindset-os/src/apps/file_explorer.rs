@@ -111,6 +111,10 @@ struct FileVaultState {
     // Tree State
     expanded_tree_paths: HashSet<PathBuf>,
 
+    // Cached filesystem snapshots (never re-read disk inside view())
+    cached_tree_nodes: Vec<TreeDirectoryNode>,
+    cached_dir_entries: Vec<FileEntry>,
+
     preview_metadata: Vec<(String, String)>,
     last_click: Option<(String, Instant)>,
 }
@@ -140,6 +144,8 @@ impl FileVaultState {
             text_edit_buffer: String::new(),
             save_status: None,
             expanded_tree_paths: expanded,
+            cached_tree_nodes: Vec::new(),
+            cached_dir_entries: Vec::new(),
             preview_metadata: Vec::new(),
             last_click: None,
         };
@@ -148,8 +154,45 @@ impl FileVaultState {
         if readme_path.exists() {
             state.select_file_internal("README_STUDY_VAULT.txt", &readme_path);
         }
+        state.refresh_directory_cache();
 
         state
+    }
+
+    fn refresh_directory_cache(&mut self) {
+        let tree_root = default_vault_dir(&self.selected_sidebar);
+        self.cached_tree_nodes = build_directory_tree(&tree_root, &self.expanded_tree_paths, 0);
+
+        let mut entries = Vec::new();
+        if let Ok(read_dir) = fs::read_dir(&self.current_dir) {
+            for entry in read_dir.flatten() {
+                let path = entry.path();
+                let is_dir = path.is_dir();
+                let name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let ext = path
+                    .extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let size = if is_dir {
+                    0
+                } else {
+                    entry.metadata().map(|m| m.len()).unwrap_or(0)
+                };
+                entries.push(FileEntry {
+                    name,
+                    is_dir,
+                    size_bytes: size,
+                    extension: ext,
+                });
+            }
+        }
+        entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.cmp(&b.name)));
+        self.cached_dir_entries = entries;
     }
 
     fn select_file_internal(&mut self, name: &str, path: &Path) {
@@ -338,6 +381,7 @@ pub fn open_directory(target_dir: &Path) {
         state.active_document = None;
         state.save_status = None;
         state.preview_metadata.clear();
+        state.refresh_directory_cache();
     });
 }
 
@@ -352,6 +396,7 @@ pub fn select_sidebar(folder_name: &str) {
         state.active_document = None;
         state.save_status = None;
         state.preview_metadata.clear();
+        state.refresh_directory_cache();
     });
 }
 
@@ -375,6 +420,7 @@ pub fn entry_clicked(name: &str, is_dir: bool) {
                 state.selected_path = None;
                 state.active_document = None;
                 state.preview_metadata.clear();
+                state.refresh_directory_cache();
             } else {
                 state.select_dir_internal(name, &entry_path);
             }
@@ -403,7 +449,45 @@ pub fn open_folder(name_or_path: &str) {
                 state.selected_path = None;
                 state.active_document = None;
                 state.preview_metadata.clear();
+                state.refresh_directory_cache();
             }
+        }
+    });
+}
+
+pub fn current_dir_path() -> PathBuf {
+    let guard = VAULT_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .as_ref()
+        .map(|s| s.current_dir.clone())
+        .unwrap_or_else(|| default_vault_dir("Desktop"))
+}
+
+pub fn refresh_current_dir() {
+    with_state(|state| {
+        state.refresh_directory_cache();
+    });
+}
+
+pub fn open_external_path(path: &Path) {
+    with_state(|state| {
+        if path.is_dir() {
+            state.current_dir = path.to_path_buf();
+            state.selected_name = None;
+            state.selected_path = None;
+            state.active_document = None;
+            state.preview_metadata.clear();
+            state.refresh_directory_cache();
+        } else {
+            if let Some(parent) = path.parent() {
+                state.current_dir = parent.to_path_buf();
+                state.refresh_directory_cache();
+            }
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Note".to_string());
+            state.select_file_internal(&name, path);
         }
     });
 }
@@ -423,6 +507,7 @@ pub fn navigate_up() {
                         state.selected_path = None;
                         state.active_document = None;
                         state.preview_metadata.clear();
+                        state.refresh_directory_cache();
                     }
                 }
             }
@@ -444,6 +529,7 @@ pub fn toggle_tree_node(path_str: &str) {
         } else {
             state.expanded_tree_paths.insert(p);
         }
+        state.refresh_directory_cache();
     });
 }
 
@@ -627,9 +713,8 @@ fn build_directory_tree(
 // ----------------------------------------------------------------------------
 
 pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
-    let snapshot = with_state(|state| {
-        let tree_root = default_vault_dir(&state.selected_sidebar);
-        let tree_nodes = build_directory_tree(&tree_root, &state.expanded_tree_paths, 0);
+    let (snapshot, cached_entries) = with_state(|state| {
+        let tree_nodes = state.cached_tree_nodes.clone();
 
         let (pdf_page_total, pdf_page_text) = match &state.active_document {
             Some(DocumentContent::Pdf { pages, .. }) => {
@@ -667,7 +752,7 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
             _ => (0, Vec::new(), None),
         };
 
-        VaultSnapshot {
+        let snap = VaultSnapshot {
             current_dir: state.current_dir.clone(),
             selected_sidebar: state.selected_sidebar.clone(),
             selected_name: state.selected_name.clone(),
@@ -689,47 +774,20 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
             preview_metadata: state.preview_metadata.clone(),
             tree_nodes,
             search_query: state.search_query.clone(),
-        }
+        };
+        (snap, state.cached_dir_entries.clone())
     });
 
     let search_str = snapshot.search_query.clone();
+    let search_lower = search_str.to_lowercase();
 
     let current_dir = snapshot.current_dir;
 
-    // Read current directory entries
-    let mut entries = Vec::new();
-    if let Ok(read_dir) = fs::read_dir(&current_dir) {
-        for entry in read_dir.flatten() {
-            let path = entry.path();
-            let is_dir = path.is_dir();
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            let ext = path
-                .extension()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            let size = if is_dir {
-                0
-            } else {
-                entry.metadata().map(|m| m.len()).unwrap_or(0)
-            };
-
-            if search_str.is_empty() || name.to_lowercase().contains(&search_str.to_lowercase()) {
-                entries.push(FileEntry {
-                    name,
-                    is_dir,
-                    size_bytes: size,
-                    extension: ext,
-                });
-            }
-        }
-    }
-
-    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.cmp(&b.name)));
+    // Filter pre-cached directory entries purely in memory (zero disk I/O in view())
+    let entries: Vec<FileEntry> = cached_entries
+        .into_iter()
+        .filter(|e| search_lower.is_empty() || e.name.to_lowercase().contains(&search_lower))
+        .collect();
 
     // ------------------------------------------------------------------------
     // 1. Top Navigation & Search Bar
@@ -925,13 +983,21 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
             .spacing(8)
             .align_y(Alignment::Center);
 
+            let entry_path = current_dir.join(&entry.name);
             let file_btn = button(row_content)
-                .on_press(Message::VaultEntryClicked(entry.name, entry.is_dir))
+                .on_press(Message::VaultEntryClicked(entry.name.clone(), entry.is_dir))
                 .style(toggle_button(palette, is_selected))
                 .padding([6, 10])
                 .width(Length::Fill);
 
-            let file_row = mouse_area(file_btn).interaction(mouse::Interaction::Pointer);
+            let file_row = mouse_area(file_btn)
+                .interaction(mouse::Interaction::Pointer)
+                .on_right_press(Message::OpenFileContextMenu {
+                    path: entry_path,
+                    name: entry.name,
+                    is_dir: entry.is_dir,
+                    from_desktop: false,
+                });
             file_rows = file_rows.push(file_row);
         }
     }

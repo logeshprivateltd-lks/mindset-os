@@ -10,8 +10,8 @@ use mindset_os::{LaunchOptions, MindSetApp};
 
 pub fn main() -> iced::Result {
     let _ = env_logger::try_init();
-    // Auto-detect VM / software renderer (/sys/class/dmi/id/product_name, LIBGL_ALWAYS_SOFTWARE,
-    // WGPU_ADAPTER_NAME for VirtualBox/VMware/QEMU/llvmpipe) -> ICED_BACKEND=tiny-skia.
+    // Auto-detect VM / software renderer (MINDSET_RENDER_PROFILE, /sys/class/dmi/id/product_name
+    // for VirtualBox/VMware/QEMU, LIBGL_ALWAYS_SOFTWARE, WGPU_ADAPTER_NAME) -> ICED_BACKEND=tiny-skia.
     mindset_os::configure_runtime_graphics_backend();
     let launch_opts = LaunchOptions::from_env();
 

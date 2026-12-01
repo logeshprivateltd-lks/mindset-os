@@ -130,8 +130,9 @@ impl ThemePalette {
 
         palette.background.a = 1.0;
         if low_vram {
-            palette.glass_surface.a = palette.glass_surface.a.clamp(0.90, 0.95);
-            palette.glass_surface_elevated.a = palette.glass_surface_elevated.a.clamp(0.94, 0.95);
+            // Switch floating glass surfaces in VMs / software rasterizers to a uniform 0.96 fill
+            palette.glass_surface.a = 0.96;
+            palette.glass_surface_elevated.a = 0.96;
             palette.glass_border.a = palette.glass_border.a.min(0.24);
         }
         palette
@@ -267,47 +268,52 @@ pub fn frosted_glass_style_with_low_vram(
     } else {
         palette.glass_surface
     };
+
+    if low_vram {
+        // VirtualBox / software-renderer guard: single opaque-tinted surface fill (alpha = 0.96),
+        // zero multi-stop gradients, and zero drop-shadow blur passes to stop washout and lag.
+        let border_color = match palette.mode {
+            ThemeMode::AlpineGlass => Color::from_rgba(0.10, 0.18, 0.30, 0.24),
+            _ => Color::from_rgba(1.0, 1.0, 1.0, if elevated { 0.16 } else { 0.12 }),
+        };
+        return container::Style {
+            text_color: Some(palette.text_primary),
+            background: Some(Background::Color(Color { a: 0.96, ..scrim })),
+            border: Border {
+                color: border_color,
+                width: 1.0,
+                radius: Radius::from(radius),
+            },
+            shadow: Shadow::default(),
+            ..Default::default()
+        };
+    }
+
     let tint = adaptive_frost_tint(palette);
-    let mut top_left_tint = blend_frost_tint(
+    let top_left_tint = blend_frost_tint(
         Color {
             a: if elevated { 0.32 } else { 0.28 },
             ..tint
         },
         scrim,
     );
-    let mut bottom_right_tint = blend_frost_tint(Color { a: 0.24, ..tint }, scrim);
-
-    if low_vram {
-        top_left_tint = composite_over(top_left_tint, palette.background);
-        bottom_right_tint = composite_over(bottom_right_tint, palette.background);
-    }
+    let bottom_right_tint = blend_frost_tint(Color { a: 0.24, ..tint }, scrim);
 
     let gradient = Linear::new(Degrees(135.0))
         .add_stop(0.0, top_left_tint)
         .add_stop(1.0, bottom_right_tint);
 
-    let border_color = if low_vram {
-        match palette.mode {
-            ThemeMode::AlpineGlass => Color::from_rgba(0.10, 0.18, 0.30, 0.24),
-            _ => Color::from_rgba(1.0, 1.0, 1.0, if elevated { 0.16 } else { 0.12 }),
-        }
-    } else {
-        match (palette.mode, elevated) {
-            (ThemeMode::AlpineGlass, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.65),
-            (ThemeMode::AlpineGlass, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.50),
-            (_, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.26),
-            (_, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.18),
-        }
+    let border_color = match (palette.mode, elevated) {
+        (ThemeMode::AlpineGlass, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.65),
+        (ThemeMode::AlpineGlass, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.50),
+        (_, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.26),
+        (_, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.18),
     };
 
-    let (shadow_alpha, blur_radius) = if low_vram {
-        (if elevated { 0.20 } else { 0.14 }, 10.0)
-    } else {
-        (
-            if elevated { 0.28 } else { 0.20 },
-            if elevated { 28.0 } else { 18.0 },
-        )
-    };
+    let (shadow_alpha, blur_radius) = (
+        if elevated { 0.28 } else { 0.20 },
+        if elevated { 28.0 } else { 18.0 },
+    );
 
     container::Style {
         text_color: Some(palette.text_primary),
@@ -382,7 +388,7 @@ pub fn frosted_glass_container_with_low_vram<'a, M: 'a>(
         Some(Background::Color(rim_color))
     };
     let (shadow_alpha, blur_radius) = if low_vram {
-        (if elevated { 0.20 } else { 0.14 }, 10.0)
+        (0.0, 0.0)
     } else {
         (
             if elevated { 0.28 } else { 0.18 },
@@ -439,27 +445,31 @@ pub fn modal_backdrop() -> container::Style {
     }
 }
 
-/// Window chrome style using matte Neomorphism (guaranteed zero bleed-through over desktop).
+/// Window chrome style using matte Neomorphism (flattened to `alpha = 0.96` without blur
+/// shadows in VM mode, and guaranteed zero bleed-through over desktop).
 pub fn window_chrome_style(palette: ThemePalette, is_focused: bool) -> container::Style {
+    let low_vram = crate::is_low_vram_or_vm_mode();
     let neu = NeuPalette::for_theme(palette.mode);
     let border_color = if is_focused {
         palette.glass_border_focused
     } else {
         Color {
-            a: 0.35,
+            a: if low_vram { 0.24 } else { 0.35 },
             ..neu.shadow_light
         }
     };
-
-    container::Style {
-        text_color: Some(neu.text_primary),
-        background: Some(Background::Color(neu.surface_base)),
-        border: Border {
-            color: border_color,
-            width: if is_focused { 1.5 } else { 1.0 },
-            radius: Radius::from(16.0),
-        },
-        shadow: Shadow {
+    let bg = if low_vram {
+        Color {
+            a: 0.96,
+            ..neu.surface_base
+        }
+    } else {
+        neu.surface_base
+    };
+    let shadow = if low_vram {
+        Shadow::default()
+    } else {
+        Shadow {
             color: Color::from_rgba(
                 neu.shadow_dark.r,
                 neu.shadow_dark.g,
@@ -468,7 +478,18 @@ pub fn window_chrome_style(palette: ThemePalette, is_focused: bool) -> container
             ),
             offset: Vector::new(0.0, if is_focused { 14.0 } else { 6.0 }),
             blur_radius: if is_focused { 36.0 } else { 18.0 },
+        }
+    };
+
+    container::Style {
+        text_color: Some(neu.text_primary),
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: border_color,
+            width: if is_focused { 1.5 } else { 1.0 },
+            radius: Radius::from(16.0),
         },
+        shadow,
         ..Default::default()
     }
 }

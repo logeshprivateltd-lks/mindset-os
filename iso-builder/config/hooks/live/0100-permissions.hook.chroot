@@ -45,4 +45,24 @@ for sudo_file in /etc/sudoers.d/mindset-power /etc/sudoers.d/01-user-nopasswd; d
     fi
 done
 
+if [ -f /etc/polkit-1/rules.d/50-mindset-networkmanager.rules ]; then
+    chown root:root /etc/polkit-1/rules.d/50-mindset-networkmanager.rules
+    chmod 0644 /etc/polkit-1/rules.d/50-mindset-networkmanager.rules
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl enable NetworkManager.service 2>/dev/null || systemctl enable NetworkManager 2>/dev/null || true
+fi
+
+# Ensure /etc/network/interfaces never hardcodes wlan*/wlp* (otherwise NM marks Wi-Fi unmanaged)
+if [ -f /etc/network/interfaces ]; then
+    sed -i -E '/^[[:space:]]*(auto|allow-hotplug|iface|mapping)[[:space:]]+wl/d' /etc/network/interfaces
+fi
+if [ -d /etc/network/interfaces.d ]; then
+    for if_file in /etc/network/interfaces.d/*; do
+        [ -f "$if_file" ] || continue
+        sed -i -E '/^[[:space:]]*(auto|allow-hotplug|iface|mapping)[[:space:]]+wl/d' "$if_file"
+    done
+fi
+
 echo "==> [MindSet Hook] Permissions applied cleanly."

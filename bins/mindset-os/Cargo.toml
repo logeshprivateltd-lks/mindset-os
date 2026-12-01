@@ -25,7 +25,18 @@ mindset-sys = { path = "../../crates/mindset-sys" }
 mindset-intelligence = { path = "../../crates/mindset-intelligence" }
 mindset-motion = { path = "../../crates/mindset-motion" }
 mindset-net = { path = "../../crates/mindset-net" }
-iced = { version = "0.14.0", features = ["wgpu", "tiny-skia", "tokio", "image", "canvas", "advanced"] }
+iced = { version = "0.14.0", default-features = false, features = [
+    "wgpu",
+    "tiny-skia",
+    "crisp",
+    "web-colors",
+    "x11",
+    "wayland",
+    "tokio",
+    "image",
+    "canvas",
+    "advanced",
+] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 futures-util = "0.3"
 tokio = { workspace = true }
@@ -39,5 +50,5 @@ dirs = { workspace = true }
 rusqlite = { workspace = true }
 uuid = { workspace = true }
 env_logger = { workspace = true }
-rodio = "0.19"
+rodio = { version = "0.19", default-features = false, features = ["vorbis", "wav", "mp3"] }
 rfd = "0.15"

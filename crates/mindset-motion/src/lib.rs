@@ -56,8 +56,11 @@ impl Spring1D {
     }
 
     /// Sets a new target destination without resetting current velocity.
+    /// Ignores non-finite targets so a spring can never lock active frame subscriptions open.
     pub fn set_target(&mut self, target: f32) {
-        self.target = target;
+        if target.is_finite() {
+            self.target = target;
+        }
     }
 
     /// Instantly teleports both position and target to `val`, zeroing velocity.
@@ -240,6 +243,67 @@ impl SpringColor {
     }
 }
 
+/// Returns `true` when any spring in `springs` is still actively transitioning
+/// and requires display frame callbacks (`window::frames()`).
+pub fn any_active(springs: &[Spring1D]) -> bool {
+    springs.iter().any(|s| !s.is_at_rest())
+}
+
+/// Returns `true` when any 2D spring in `springs` is actively transitioning.
+pub fn any_active_2d(springs: &[Spring2D]) -> bool {
+    springs.iter().any(|s| !s.is_at_rest())
+}
+
+/// Returns `true` when any RGBA spring in `springs` is actively transitioning.
+pub fn any_active_color(springs: &[SpringColor]) -> bool {
+    springs.iter().any(|s| !s.is_at_rest())
+}
+
+/// Advances all non-settled springs in `springs` by `dt` seconds and returns `true`
+/// if any spring remains in motion (or `false` once all have settled to rest).
+pub fn step_active(springs: &mut [Spring1D], dt: f32) -> bool {
+    let mut still_moving = false;
+    for spring in springs {
+        if !spring.is_at_rest() {
+            spring.update(dt);
+            if !spring.is_at_rest() {
+                still_moving = true;
+            }
+        }
+    }
+    still_moving
+}
+
+/// Advances all non-settled 2D springs in `springs` by `dt` seconds and returns `true`
+/// only while at least one spring has not yet settled at rest.
+pub fn step_active_2d(springs: &mut [Spring2D], dt: f32) -> bool {
+    let mut still_moving = false;
+    for spring in springs {
+        if !spring.is_at_rest() {
+            spring.update(dt);
+            if !spring.is_at_rest() {
+                still_moving = true;
+            }
+        }
+    }
+    still_moving
+}
+
+/// Advances all non-settled color springs in `springs` by `dt` seconds and returns `true`
+/// only while at least one spring has not yet settled at rest.
+pub fn step_active_color(springs: &mut [SpringColor], dt: f32) -> bool {
+    let mut still_moving = false;
+    for spring in springs {
+        if !spring.is_at_rest() {
+            spring.update(dt);
+            if !spring.is_at_rest() {
+                still_moving = true;
+            }
+        }
+    }
+    still_moving
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,5 +395,53 @@ mod tests {
         assert_eq!(spring.target, 200.0);
         assert_eq!(spring.velocity, 0.0);
         assert!(spring.is_at_rest());
+    }
+
+    #[test]
+    fn test_any_active_and_step_active_settle_for_frame_unsubscription() {
+        let mut springs = [
+            Spring1D::with_preset(1.0, SpringPreset::SnappyMicro),
+            Spring1D::with_preset(0.0, SpringPreset::SnappyMicro),
+        ];
+        // At rest initially -> no frame subscription needed
+        assert!(!any_active(&springs));
+
+        // Non-finite target must be ignored so springs never spin forever
+        springs[0].set_target(f32::NAN);
+        assert!(!any_active(&springs));
+
+        springs[1].set_target(10.0);
+        assert!(any_active(&springs));
+
+        let dt = 1.0 / 60.0;
+        for _ in 0..180 {
+            let _ = step_active(&mut springs, dt);
+        }
+        assert!(!any_active(&springs));
+        assert!((springs[1].position - 10.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_2d_and_color_spring_groups_settle_for_unsubscribe() {
+        let mut s2 = [Spring2D::with_preset(0.0, 0.0, SpringPreset::SnappyMicro)];
+        let mut sc = [SpringColor::with_preset(
+            [0.0, 0.0, 0.0, 1.0],
+            SpringPreset::SnappyMicro,
+        )];
+        assert!(!any_active_2d(&s2));
+        assert!(!any_active_color(&sc));
+
+        s2[0].set_target(120.0, 64.0);
+        sc[0].set_target([1.0, 0.5, 0.25, 0.96]);
+        assert!(any_active_2d(&s2));
+        assert!(any_active_color(&sc));
+
+        let dt = 1.0 / 60.0;
+        for _ in 0..240 {
+            let _ = step_active_2d(&mut s2, dt);
+            let _ = step_active_color(&mut sc, dt);
+        }
+        assert!(!any_active_2d(&s2));
+        assert!(!any_active_color(&sc));
     }
 }

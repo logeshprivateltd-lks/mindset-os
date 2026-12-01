@@ -192,6 +192,19 @@ impl MindSetCoreState {
     pub fn open_exam_report(&mut self) {
         self.wm.active_overlay = ActiveOverlay::ExamReport;
     }
+
+    /// Returns `true` when any 1 Hz UI countdown/timer (Pomodoro, Mindful Guard unlock,
+    /// notification toast expiration, Break Arcade, or Excuse Roast) is actively advancing.
+    pub fn has_active_countdowns(&self) -> bool {
+        self.pomodoro.is_running
+            || self.mindful_guard.temporary_unlock_remaining_secs > 0
+            || !self.toast_queue.toasts.is_empty()
+            || self.break_arcade.is_some()
+            || self
+                .excuse_roast
+                .as_ref()
+                .is_some_and(|r| r.seconds_remaining > 0 && !r.is_unlocked && !r.has_failed)
+    }
 }
 
 #[cfg(test)]
