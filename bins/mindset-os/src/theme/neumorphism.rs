@@ -98,7 +98,7 @@ impl NeuPalette {
     pub fn for_theme(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::AlpineGlass => Self::light(),
-            ThemeMode::DarkSpace => Self::dark_space(),
+            ThemeMode::DarkSpace | ThemeMode::ObsidianHighContrast => Self::dark_space(),
             ThemeMode::VioletNebula => Self::violet_nebula(),
             ThemeMode::SolarAmber => Self::solar_amber(),
         }

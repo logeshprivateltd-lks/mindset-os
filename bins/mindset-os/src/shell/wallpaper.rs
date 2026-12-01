@@ -93,6 +93,7 @@ pub fn downsample_rgba_box(
 pub struct ProceduralCosmicWallpaper<'a> {
     pub cache: &'a Cache,
     pub palette: ThemePalette,
+    pub preset: mindset_core::WallpaperPreset,
 }
 
 impl<'a, Message> Program<Message, Theme, Renderer> for ProceduralCosmicWallpaper<'a> {
@@ -110,23 +111,18 @@ impl<'a, Message> Program<Message, Theme, Renderer> for ProceduralCosmicWallpape
             let w = bounds.width;
             let h = bounds.height;
 
-            // 1. OS Cosmic Void Base tuned to active theme (elementary / Pop!_OS clarity)
-            let base_fill = match self.palette.mode {
-                mindset_core::ThemeMode::AlpineGlass => Color::from_rgb(0.08, 0.14, 0.24),
-                mindset_core::ThemeMode::DarkSpace => Color::from_rgb8(0x06, 0x0A, 0x16),
-                mindset_core::ThemeMode::VioletNebula => Color::from_rgb(0.07, 0.04, 0.14),
-                mindset_core::ThemeMode::SolarAmber => Color::from_rgb(0.08, 0.06, 0.05),
-            };
+            let ((r1, g1, b1), (r2, g2, b2)) = self.preset.colors();
+            let base_fill = Color::from_rgb(r1, g1, b1);
             frame.fill_rectangle(Point::ORIGIN, bounds.size(), base_fill);
 
-            // Soft horizon nebula radial wash (cached once in canvas::Cache — 0 per-frame blur cost)
+            // Smooth purple-to-orange / preset gradient mesh (cached once in canvas::Cache — 0 per-frame blur cost)
             frame.fill(
-                &Path::circle(Point::new(w * 0.72, h * 0.30), w * 0.34),
-                Color::from_rgba(0.14, 0.44, 0.90, 0.14),
+                &Path::circle(Point::new(w * 0.78, h * 0.28), w * 0.44),
+                Color::from_rgba(r2, g2, b2, 0.72),
             );
             frame.fill(
-                &Path::circle(Point::new(w * 0.26, h * 0.72), w * 0.30),
-                Color::from_rgba(0.54, 0.26, 0.88, 0.12),
+                &Path::circle(Point::new(w * 0.24, h * 0.74), w * 0.38),
+                Color::from_rgba(r1 * 1.15, g1 * 1.05, (b1 * 1.35).min(1.0), 0.55),
             );
 
             // 2. Pop!_OS Geometric Facet Mesh (Subtle low-frequency facets)
@@ -251,6 +247,7 @@ mod tests {
         let wallpaper = ProceduralCosmicWallpaper {
             cache: &cache,
             palette,
+            preset: mindset_core::WallpaperPreset::GradientSunset,
         };
         assert_eq!(wallpaper.palette.mode, mindset_core::ThemeMode::DarkSpace);
     }

@@ -79,6 +79,9 @@ pub struct VaultSnapshot {
     pub preview_metadata: Vec<(String, String)>,
     pub tree_nodes: Vec<TreeDirectoryNode>,
     pub search_query: String,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub is_grid_view: bool,
 }
 
 struct FileVaultState {
@@ -88,6 +91,9 @@ struct FileVaultState {
     selected_path: Option<PathBuf>,
     is_selected_dir: bool,
     search_query: String,
+    nav_history: Vec<PathBuf>,
+    nav_history_idx: usize,
+    is_grid_view: bool,
 
     // Document Engine
     active_document: Option<DocumentContent>,
@@ -129,11 +135,14 @@ impl FileVaultState {
 
         let mut state = Self {
             current_dir: root.clone(),
-            selected_sidebar: "Study Capsules".to_string(),
+            selected_sidebar: "Study Vault".to_string(),
             selected_name: None,
             selected_path: None,
             is_selected_dir: false,
             search_query: String::new(),
+            nav_history: vec![root.clone()],
+            nav_history_idx: 0,
+            is_grid_view: false,
             active_document: None,
             doc_format: DocumentFormat::Unknown,
             pdf_current_page: 1,
@@ -157,6 +166,17 @@ impl FileVaultState {
         state.refresh_directory_cache();
 
         state
+    }
+
+    fn push_history(&mut self, dir: &Path) {
+        if self.nav_history.get(self.nav_history_idx) == Some(&dir.to_path_buf()) {
+            return;
+        }
+        if self.nav_history_idx + 1 < self.nav_history.len() {
+            self.nav_history.truncate(self.nav_history_idx + 1);
+        }
+        self.nav_history.push(dir.to_path_buf());
+        self.nav_history_idx = self.nav_history.len().saturating_sub(1);
     }
 
     fn refresh_directory_cache(&mut self) {
@@ -389,8 +409,14 @@ pub fn select_sidebar(folder_name: &str) {
     with_state(|state| {
         state.selected_sidebar = folder_name.to_string();
         let target = default_vault_dir(folder_name);
-        ensure_starter_files(&target);
-        state.current_dir = target;
+        if folder_name == "Study Vault"
+            || folder_name == "Study Capsules"
+            || folder_name == "Formula Sheets"
+        {
+            ensure_starter_files(&target);
+        }
+        state.current_dir = target.clone();
+        state.push_history(&target);
         state.selected_name = None;
         state.selected_path = None;
         state.active_document = None;
@@ -398,6 +424,53 @@ pub fn select_sidebar(folder_name: &str) {
         state.preview_metadata.clear();
         state.refresh_directory_cache();
     });
+}
+
+pub fn navigate_back() {
+    with_state(|state| {
+        if state.nav_history_idx > 0 {
+            state.nav_history_idx -= 1;
+            if let Some(target) = state.nav_history.get(state.nav_history_idx).cloned() {
+                state.current_dir = target;
+                state.selected_name = None;
+                state.selected_path = None;
+                state.active_document = None;
+                state.preview_metadata.clear();
+                state.refresh_directory_cache();
+            }
+        }
+    });
+}
+
+pub fn navigate_forward() {
+    with_state(|state| {
+        if state.nav_history_idx + 1 < state.nav_history.len() {
+            state.nav_history_idx += 1;
+            if let Some(target) = state.nav_history.get(state.nav_history_idx).cloned() {
+                state.current_dir = target;
+                state.selected_name = None;
+                state.selected_path = None;
+                state.active_document = None;
+                state.preview_metadata.clear();
+                state.refresh_directory_cache();
+            }
+        }
+    });
+}
+
+pub fn toggle_view_mode() {
+    with_state(|state| {
+        state.is_grid_view = !state.is_grid_view;
+    });
+}
+
+pub fn create_new_folder_in_current() -> Result<PathBuf, String> {
+    with_state(|state| {
+        let base_dir = state.current_dir.clone();
+        let created = crate::shell::context_menu::create_folder_in(&base_dir, "New Folder")?;
+        state.refresh_directory_cache();
+        Ok(created)
+    })
 }
 
 pub fn entry_clicked(name: &str, is_dir: bool) {
@@ -415,7 +488,8 @@ pub fn entry_clicked(name: &str, is_dir: bool) {
         if is_dir {
             if is_double_click {
                 ensure_starter_files(&entry_path);
-                state.current_dir = entry_path;
+                state.current_dir = entry_path.clone();
+                state.push_history(&entry_path);
                 state.selected_name = None;
                 state.selected_path = None;
                 state.active_document = None;
@@ -774,6 +848,9 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
             preview_metadata: state.preview_metadata.clone(),
             tree_nodes,
             search_query: state.search_query.clone(),
+            can_go_back: state.nav_history_idx > 0,
+            can_go_forward: state.nav_history_idx + 1 < state.nav_history.len(),
+            is_grid_view: state.is_grid_view,
         };
         (snap, state.cached_dir_entries.clone())
     });
@@ -800,6 +877,20 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
         (Ok(cc), Ok(cr)) => cc != cr && cc.starts_with(&cr),
         _ => current_dir != vault_root && current_dir.parent().is_some(),
     };
+    let mut back_btn = button(text("◀").size(11))
+        .style(secondary_button(palette))
+        .padding([4, 8]);
+    if snapshot.can_go_back {
+        back_btn = back_btn.on_press(Message::VaultNavigateBack);
+    }
+
+    let mut fwd_btn = button(text("▶").size(11))
+        .style(secondary_button(palette))
+        .padding([4, 8]);
+    if snapshot.can_go_forward {
+        fwd_btn = fwd_btn.on_press(Message::VaultNavigateForward);
+    }
+
     let mut up_btn = button(text("⬆ Up").size(11))
         .style(secondary_button(palette))
         .padding([4, 8]);
@@ -807,37 +898,69 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
         up_btn = up_btn.on_press(Message::VaultNavigateUp);
     }
 
-    let breadcrumb_text = text(format!("📂 {}", current_dir.to_string_lossy()))
+    let breadcrumb_display = current_dir.to_string_lossy().replace(['\\', '/'], " / ");
+    let breadcrumb_text = text(format!("📂 {breadcrumb_display}"))
         .size(11)
         .color(palette.text_primary);
 
-    let search_bar = text_input("Search files in vault...", &search_str)
+    let view_toggle_btn = button(
+        text(if snapshot.is_grid_view {
+            "☰ List"
+        } else {
+            "⊞ Grid"
+        })
+        .size(11),
+    )
+    .on_press(Message::VaultToggleViewMode)
+    .style(secondary_button(palette))
+    .padding([4, 8]);
+
+    let new_folder_btn = button(text("+ New Folder").size(11).color(palette.accent_text))
+        .on_press(Message::VaultCreateNewFolder)
+        .style(primary_button(palette))
+        .padding([5, 10]);
+
+    let search_bar = text_input("Search files...", &search_str)
         .on_input(Message::VaultSearchChanged)
         .style(modern_text_input(palette))
         .padding(6)
-        .width(220);
+        .width(170);
 
-    let top_nav = row![up_btn, breadcrumb_text, h_space(), search_bar]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .padding([8, 12]);
+    let top_nav = row![
+        back_btn,
+        fwd_btn,
+        up_btn,
+        breadcrumb_text,
+        h_space(),
+        view_toggle_btn,
+        new_folder_btn,
+        search_bar
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .padding([8, 12]);
 
     let top_nav_bar = container(top_nav)
         .width(Length::Fill)
         .style(move |_t| glass_elevated(palette));
 
     // ------------------------------------------------------------------------
-    // 2. Left Sidebar: Quick Folders + Hierarchical Directory Tree
+    // 2. Left Sidebar: Linux-Style Quick Folders + Hierarchical Directory Tree
     // ------------------------------------------------------------------------
     let sidebar_folders = [
+        ("🏠 Home", "Home"),
+        ("🕒 Recent", "Recent"),
         ("📁 Documents", "Documents"),
-        ("📑 Study Capsules", "Study Capsules"),
         ("📥 Downloads", "Downloads"),
-        ("📝 Formula Sheets", "Formula Sheets"),
+        ("🖼️ Pictures", "Pictures"),
+        ("🎵 Music", "Music"),
+        ("🎬 Videos", "Videos"),
+        ("📑 Study Vault", "Study Vault"),
+        ("🗑️ Trash", "Trash"),
     ];
 
     let mut sidebar_col = column![
-        text("STUDY VAULT").size(10).color(palette.text_muted),
+        text("PLACES").size(10).color(palette.text_muted),
         px_space(0.0, 2.0),
     ]
     .spacing(4);
@@ -934,7 +1057,7 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
     // ------------------------------------------------------------------------
     // 3. Center File Grid / List
     // ------------------------------------------------------------------------
-    let mut file_rows = column![].spacing(4);
+    let mut file_rows = column![].spacing(6);
     if entries.is_empty() {
         file_rows = file_rows.push(
             container(
@@ -944,6 +1067,57 @@ pub fn view<'a>(palette: ThemePalette) -> Element<'a, Message> {
             )
             .padding(20),
         );
+    } else if snapshot.is_grid_view {
+        for chunk in entries.chunks(3) {
+            let mut grid_row = row![].spacing(8).width(Length::Fill);
+            for entry in chunk {
+                let is_selected = snapshot.selected_name.as_deref() == Some(&entry.name);
+                let icon = if entry.is_dir {
+                    "📁"
+                } else {
+                    match entry.extension.as_str() {
+                        "pdf" => "📕",
+                        "pptx" | "ppt" => "📊",
+                        "notes" | "txt" | "md" => "📝",
+                        "capsule" => "📑",
+                        "rs" => "🦀",
+                        _ => "📄",
+                    }
+                };
+                let entry_path = current_dir.join(&entry.name);
+                let tile_btn = button(
+                    column![
+                        text(icon).size(24),
+                        text(entry.name.clone())
+                            .size(11)
+                            .color(if is_selected {
+                                palette.accent_text
+                            } else {
+                                palette.text_primary
+                            })
+                            .align_x(Alignment::Center),
+                    ]
+                    .spacing(6)
+                    .align_x(Alignment::Center)
+                    .width(Length::Fill),
+                )
+                .on_press(Message::VaultEntryClicked(entry.name.clone(), entry.is_dir))
+                .style(toggle_button(palette, is_selected))
+                .padding([12, 8])
+                .width(Length::FillPortion(1));
+
+                let tile_area = mouse_area(tile_btn)
+                    .interaction(mouse::Interaction::Pointer)
+                    .on_right_press(Message::OpenFileContextMenu {
+                        path: entry_path,
+                        name: entry.name.clone(),
+                        is_dir: entry.is_dir,
+                        from_desktop: false,
+                    });
+                grid_row = grid_row.push(tile_area);
+            }
+            file_rows = file_rows.push(grid_row);
+        }
     } else {
         for entry in entries {
             let is_selected = snapshot.selected_name.as_deref() == Some(&entry.name);
@@ -1318,8 +1492,15 @@ fn default_vault_dir(name: &str) -> PathBuf {
     let vault_root = crate::ai::maindy_system_bridge::vault_dir();
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     match name {
+        "Home" | "Recent" => home,
         "Documents" => dirs::document_dir().unwrap_or_else(|| home.join("Documents")),
         "Downloads" => dirs::download_dir().unwrap_or_else(|| home.join("Downloads")),
+        "Pictures" => dirs::picture_dir().unwrap_or_else(|| home.join("Pictures")),
+        "Music" => dirs::audio_dir().unwrap_or_else(|| home.join("Music")),
+        "Videos" => dirs::video_dir().unwrap_or_else(|| home.join("Videos")),
+        "Trash" => dirs::data_local_dir()
+            .map(|d| d.join("Trash").join("files"))
+            .unwrap_or_else(|| home.join(".local/share/Trash/files")),
         "Formula Sheets" => vault_root.join("Formula Sheets"),
         _ => vault_root,
     }

@@ -347,7 +347,7 @@ pub fn view<'a>(core: &'a MindSetCoreState, palette: ThemePalette) -> Element<'a
         row![
             text("⚔️").size(13),
             px_space(2.0, 0.0),
-            text("Test Concept in Boss Battle")
+            text("Verify Concept (Mastery Assessment)")
                 .size(12)
                 .font(iced::font::Font {
                     weight: iced::font::Weight::Bold,

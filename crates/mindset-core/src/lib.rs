@@ -33,8 +33,9 @@ pub use odyssey::{
 };
 pub use pomodoro::{PomodoroEngine, POMODORO_PRESETS};
 pub use preferences::{
-    NotificationAction, NotificationSeverity, OsNotificationBus, PreferencesTab, SystemPreferences,
-    ThemeMode, ToastMessage, ToastQueue,
+    AccentColor, CornerStyle, DockPosition, NotificationAction, NotificationSeverity,
+    OsNotificationBus, PreferencesTab, SystemPreferences, ThemeMode, ToastMessage, ToastQueue,
+    WallpaperPreset,
 };
 pub use study_reader::{StudyReaderState, StudyTopic, STUDY_TOPICS};
 pub use tasks::{SubjectQuota, TaskItem, TaskQuotaStore};

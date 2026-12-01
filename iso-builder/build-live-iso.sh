@@ -117,6 +117,11 @@ cargo build --release --bin mindset-os --bin mindset-shell
 
 # Build Focus Guard companion binaries when headers/toolchain are available
 STAGED_BINARIES=(mindset-os mindset-shell)
+if cargo build --release -p mindset-focus-guard; then
+    STAGED_BINARIES+=(mindset-focus-guard)
+else
+    echo "    [Note] Skipping optional mindset-focus-guard build."
+fi
 if cargo build --release -p focus-guard-daemon; then
     STAGED_BINARIES+=(focus-guard-daemon)
 else
@@ -156,6 +161,11 @@ if [ -d "$WORKSPACE_ROOT/packaging/debian/focus-guard" ]; then
     cp -rf "$WORKSPACE_ROOT/packaging/debian/focus-guard/." "$ISO_DIR/config/includes.chroot/opt/mindset-os/focus-guard/"
     chmod +x "$ISO_DIR/config/includes.chroot/opt/mindset-os/focus-guard/install.sh" \
         "$ISO_DIR/config/includes.chroot/opt/mindset-os/focus-guard/tests/pentest_bypass.sh" 2>/dev/null || true
+    if [ -f "$WORKSPACE_ROOT/packaging/debian/focus-guard/firefox/policies.json" ]; then
+        mkdir -p "$ISO_DIR/config/includes.chroot/etc/firefox/policies"
+        cp -f "$WORKSPACE_ROOT/packaging/debian/focus-guard/firefox/policies.json" \
+            "$ISO_DIR/config/includes.chroot/etc/firefox/policies/policies.json"
+    fi
 fi
 
 # ------------------------------------------------------------------------------

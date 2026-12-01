@@ -87,6 +87,7 @@ fn test_f01_boundary_wallpaper_fallback_when_path_absent() {
     let fallback = ProceduralCosmicWallpaper {
         cache: &harness.app.wallpaper_canvas_cache,
         palette,
+        preset: mindset_core::WallpaperPreset::GradientSunset,
     };
     assert_eq!(fallback.palette.mode, ThemeMode::DarkSpace);
 

@@ -212,7 +212,7 @@ fn render_system_menu<'a>(
         ),
         menu_btn(hud_label, Message::ToggleSideHud),
         menu_btn(
-            "🗺️  3D Syllabus Odyssey",
+            "🗺️  Syllabus Roadmap",
             Message::OpenWindow(WindowId::OdysseyMap)
         ),
         menu_btn(

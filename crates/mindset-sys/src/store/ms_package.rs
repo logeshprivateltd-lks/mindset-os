@@ -131,6 +131,8 @@ impl MsPackageManager {
         }
 
         let manifest = Self::inspect_ms_archive(archive_path)?;
+        fs::create_dir_all(apps_root)
+            .map_err(|e| format!("Failed to prepare apps directory: {e}"))?;
         let install_dir = crate::fs::explorer::resolve_safe_path(apps_root, Some(&manifest.id))?;
         if install_dir.exists() {
             let _ = fs::remove_dir_all(&install_dir);

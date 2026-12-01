@@ -114,7 +114,17 @@ pub fn view<'a>(
         palette,
     );
 
-    let primary_launchers = row![youtube_card, browser_card]
+    let firefox_card = app_launch_card(
+        "🦊",
+        "Firefox ESR (Focus Guard Policy)",
+        "Launches native Debian Firefox ESR configured with MindSet Focus Guard policy & study bookmarks.",
+        "Launch Firefox ESR ↗",
+        Message::LaunchFirefoxEsr,
+        Color::from_rgb(0.90, 0.45, 0.14),
+        palette,
+    );
+
+    let primary_launchers = row![youtube_card, browser_card, firefox_card]
         .spacing(12)
         .width(Length::Fill);
 

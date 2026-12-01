@@ -196,7 +196,7 @@ impl LiquidPalette {
     pub fn for_theme_with_low_vram(mode: ThemeMode, low_vram: bool) -> Self {
         let mut p = match mode {
             ThemeMode::AlpineGlass => Self::alpine_liquid(),
-            ThemeMode::DarkSpace => Self::dark_obsidian(),
+            ThemeMode::DarkSpace | ThemeMode::ObsidianHighContrast => Self::dark_obsidian(),
             ThemeMode::VioletNebula => Self::violet_fluid(),
             ThemeMode::SolarAmber => Self::solar_amber(),
         };

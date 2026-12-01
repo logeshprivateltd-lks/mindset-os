@@ -16,7 +16,7 @@ use iced::widget::{button, container, row, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle};
 use mindset_core::{ActiveOverlay, MindSetCoreState, WindowId};
 
-use crate::theme::{frosted_glass_container, h_space, px_space, ThemePalette};
+use crate::theme::{h_space, px_space, ThemePalette};
 use crate::Message;
 
 // ----------------------------------------------------------------------------
@@ -121,26 +121,52 @@ pub fn view<'a>(
     .width(28)
     .height(18);
 
+    let activities_btn = button(
+        text("Activities")
+            .size(12)
+            .font(iced::font::Font {
+                weight: iced::font::Weight::Semibold,
+                ..Default::default()
+            })
+            .color(Color::WHITE),
+    )
+    .on_press(Message::ToggleOverlay(ActiveOverlay::Launcher))
+    .style(move |_t, s| {
+        let bg = match s {
+            button::Status::Hovered => Color::from_rgba(1.0, 1.0, 1.0, 0.16),
+            _ => Color::TRANSPARENT,
+        };
+        button::Style {
+            background: Some(iced::Background::Color(bg)),
+            border: iced::Border {
+                radius: iced::border::Radius::from(12.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    })
+    .padding([3, 10]);
+
     let logo_btn = button(
         row![
             logo_canvas,
-            px_space(8.0, 0.0),
+            px_space(6.0, 0.0),
             text("MindSet OS")
-                .size(13)
+                .size(12)
                 .font(iced::font::Font {
-                    weight: iced::font::Weight::Bold,
+                    weight: iced::font::Weight::Semibold,
                     ..Default::default()
                 })
-                .color(palette.text_primary),
+                .color(Color::from_rgb8(0xE0, 0xE0, 0xE0)),
             px_space(3.0, 0.0),
-            text("▾").size(10).color(palette.text_secondary),
+            text("▾").size(9).color(Color::from_rgb8(0xA3, 0xA3, 0xA3)),
         ]
         .align_y(Alignment::Center),
     )
     .on_press(Message::ToggleOverlay(ActiveOverlay::SystemMenu))
     .style(move |_t, s| {
         let bg = match s {
-            button::Status::Hovered => iced::Color::from_rgba(1.0, 1.0, 1.0, 0.18),
+            button::Status::Hovered => iced::Color::from_rgba(1.0, 1.0, 1.0, 0.14),
             _ => iced::Color::TRANSPARENT,
         };
         button::Style {
@@ -154,20 +180,25 @@ pub fn view<'a>(
     })
     .padding([2, 8]);
 
-    // Active frontmost desktop application indicator (elementary OS / macOS unified menubar style)
+    // Active frontmost desktop application indicator
     let active_app_title = match core.wm.active_window() {
         Some(WindowId::Today) | None => "MindSet OS",
         Some(id) => match id {
             WindowId::StudyReader => "Study Reader",
             WindowId::LayaAiChat => "Maindy AI",
-            WindowId::OdysseyMap => "3D Odyssey",
+            WindowId::OdysseyMap => "Syllabus Roadmap",
             WindowId::Scratchpad => "Scratchpad",
-            WindowId::Tasks => "Focus Arena",
-            WindowId::SearchBrowser => "MindStrict",
-            WindowId::FileVault => "Study Vault",
+            WindowId::Tasks => "Focus Planner",
+            WindowId::SearchBrowser => "Study Browser",
+            WindowId::FileVault => "Files",
             WindowId::SystemMonitor => "System Monitor",
-            WindowId::Settings => "System Settings",
+            WindowId::Settings => "Settings",
             WindowId::DesignSystem => "Design System",
+            WindowId::Calculator => "Calculator",
+            WindowId::Calendar => "Calendar",
+            WindowId::TextEditor => "Notes",
+            WindowId::Terminal => "Terminal",
+            WindowId::MindStore => "MindStore",
             _ => core
                 .wm
                 .get_window(id)
@@ -176,12 +207,14 @@ pub fn view<'a>(
         },
     };
 
-    let divider_tint = palette.glass_border;
-    let mut left_row = row![logo_btn].align_y(Alignment::Center);
+    let divider_tint = Color::from_rgba(1.0, 1.0, 1.0, 0.18);
+    let mut left_row = row![activities_btn, logo_btn]
+        .spacing(4)
+        .align_y(Alignment::Center);
 
     if active_app_title != "MindSet OS" {
         left_row = left_row
-            .push(px_space(4.0, 0.0))
+            .push(px_space(2.0, 0.0))
             .push(
                 container(px_space(1.0, 14.0)).style(move |_t| container::Style {
                     background: Some(iced::Background::Color(divider_tint)),
@@ -193,58 +226,41 @@ pub fn view<'a>(
                 text(active_app_title)
                     .size(12)
                     .font(iced::font::Font {
-                        weight: iced::font::Weight::Semibold,
+                        weight: iced::font::Weight::Medium,
                         ..Default::default()
                     })
-                    .color(palette.text_secondary),
+                    .color(Color::from_rgb8(0xF5, 0xF5, 0xF5)),
             );
     }
 
-    let left_hud_btn = button(text("◫").size(12).color(palette.text_secondary))
-        .on_press(Message::ToggleSideHud)
-        .style(top_bar_icon_style())
-        .padding([2, 5]);
-
-    left_row = left_row.push(px_space(4.0, 0.0)).push(left_hud_btn);
-
-    let left_section = frosted_glass_container(
-        palette,
-        17.0,
-        true,
-        container(left_row)
-            .height(32)
-            .padding(iced::Padding {
-                top: 2.0,
-                right: 8.0,
-                bottom: 2.0,
-                left: 4.0,
-            })
-            .align_y(Alignment::Center),
-    );
+    let left_section = container(left_row).height(32).align_y(Alignment::Center);
 
     // ------------------------------------------------------------------------
-    // Zone 2: Center Section (Clean Dynamic Notch Clearance Slot)
-    // ------------------------------------------------------------------------
-    let center_flank = container(
-        // Dynamic Notch clearance slot (matches compact notch width 300px + margin)
-        container(row![]).width(306).height(34),
-    )
-    .height(34)
-    .align_x(Alignment::Center)
-    .align_y(Alignment::Center);
-
-    // ------------------------------------------------------------------------
-    // Zone 3: Right Section (Compact Frosted Tray: Wi-Fi, Audio, DND, Clock)
+    // Zone 2: Center Section (Date & Time — opens Calendar & Notifications)
     // ------------------------------------------------------------------------
     let now = chrono::Local::now();
-    let clock_str = format!("{}", now.format("%a %l:%M %p"));
-    let clock_text = text(clock_str)
-        .size(11)
-        .font(iced::font::Font {
-            weight: iced::font::Weight::Medium,
-            ..Default::default()
-        })
-        .color(palette.text_primary);
+    let clock_str = format!("{}", now.format("%b %-d  %l:%M %p"));
+    let clock_btn = button(
+        text(clock_str)
+            .size(12)
+            .font(iced::font::Font {
+                weight: iced::font::Weight::Medium,
+                ..Default::default()
+            })
+            .color(Color::WHITE),
+    )
+    .on_press(Message::ToggleOverlay(ActiveOverlay::Notifications))
+    .style(top_bar_icon_style())
+    .padding([3, 10]);
+
+    let center_flank = container(clock_btn)
+        .height(32)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center);
+
+    // ------------------------------------------------------------------------
+    // Zone 3: Right Section (System Tray: Focus Guard, Wi-Fi, Volume, Power)
+    // ------------------------------------------------------------------------
 
     let wifi_icon = if core.preferences.airplane_mode {
         "✈️".to_string()
@@ -335,42 +351,21 @@ pub fn view<'a>(
         .style(top_bar_icon_style())
         .padding([2, 4]);
 
-    let right_section = frosted_glass_container(
-        palette,
-        17.0,
-        true,
-        container(
-            row![
-                wifi_btn,
-                volume_btn,
-                dnd_btn,
-                bell_btn,
-                px_space(2.0, 0.0),
-                container(px_space(1.0, 12.0)).style(move |_t| container::Style {
-                    background: Some(iced::Background::Color(divider_tint)),
-                    ..Default::default()
-                }),
-                px_space(3.0, 0.0),
-                button(clock_text)
-                    .on_press(Message::ToggleOverlay(ActiveOverlay::ControlCenter))
-                    .style(top_bar_icon_style())
-                    .padding([1, 4]),
-            ]
-            .spacing(3)
+    let power_btn = button(text("⏻").size(11).color(Color::from_rgb8(0xE0, 0xE0, 0xE0)))
+        .on_press(Message::ToggleOverlay(ActiveOverlay::ControlCenter))
+        .style(top_bar_icon_style())
+        .padding([2, 5]);
+
+    let right_section = container(
+        row![dnd_btn, wifi_btn, volume_btn, bell_btn, power_btn]
+            .spacing(4)
             .align_y(Alignment::Center),
-        )
-        .height(32)
-        .padding(iced::Padding {
-            top: 2.0,
-            right: 8.0,
-            bottom: 2.0,
-            left: 6.0,
-        })
-        .align_y(Alignment::Center),
-    );
+    )
+    .height(32)
+    .align_y(Alignment::Center);
 
     // ------------------------------------------------------------------------
-    // Assemble 3-Zone Floating Taskbar
+    // Assemble Slim 32px Solid Matte Black GNOME Top Panel (#000000E6)
     // ------------------------------------------------------------------------
     let top_bar_row = row![
         left_section,
@@ -383,13 +378,20 @@ pub fn view<'a>(
     .align_y(Alignment::Center);
 
     container(top_bar_row)
+        .height(32)
         .padding(iced::Padding {
-            top: 6.0,
-            right: 18.0,
-            bottom: 2.0,
-            left: 18.0,
+            top: 0.0,
+            right: 12.0,
+            bottom: 0.0,
+            left: 12.0,
         })
         .width(Length::Fill)
+        .style(|_t| container::Style {
+            background: Some(iced::Background::Color(Color::from_rgba(
+                0.0, 0.0, 0.0, 0.90,
+            ))),
+            ..Default::default()
+        })
         .into()
 }
 

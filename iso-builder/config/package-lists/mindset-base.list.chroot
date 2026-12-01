@@ -45,6 +45,7 @@ greetd
 # --- 4. Bare-Metal Graphics, Vulkan/OpenGL (Iced 0.14.0 / wgpu) & Firmware ---
 mesa-vulkan-drivers
 libgl1-mesa-dri
+intel-media-va-driver
 vulkan-tools
 libvulkan1
 libgl1
@@ -88,7 +89,9 @@ fonts-noto-core
 fonts-lohit-taml
 fonts-inter
 
-# --- 6. Focus Guard WebKitGTK 4.1 Runtime, Firewall & Security Confinement ---
+# --- 6. Native Browser, Terminal, Focus Guard Runtime, Firewall & Security ---
+firefox-esr
+xfce4-terminal
 libwebkit2gtk-4.1-0
 libgtk-3-0
 nftables

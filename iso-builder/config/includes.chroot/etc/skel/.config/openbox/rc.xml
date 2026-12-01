@@ -19,9 +19,9 @@
     <primaryMonitor>1</primaryMonitor>
   </placement>
   <theme>
-    <name>Clearlooks</name>
+    <name>Onyx</name>
     <titleLayout>NLIMC</titleLayout>
-    <keepBorder>no</keepBorder>
+    <keepBorder>yes</keepBorder>
     <animateIconify>no</animateIconify>
   </theme>
   <desktops>
@@ -43,6 +43,15 @@
   </dock>
   <keyboard>
     <chainQuitKey>C-g</chainQuitKey>
+    <keybind key="A-Tab">
+      <action name="NextWindow"/>
+    </keybind>
+    <keybind key="A-S-Tab">
+      <action name="PreviousWindow"/>
+    </keybind>
+    <keybind key="A-F4">
+      <action name="Close"/>
+    </keybind>
   </keyboard>
   <mouse>
     <dragThreshold>1</dragThreshold>
@@ -68,32 +77,40 @@
       <decor>no</decor>
       <maximized>yes</maximized>
       <fullscreen>no</fullscreen>
+      <layer>below</layer>
+      <skip_taskbar>yes</skip_taskbar>
       <focus>yes</focus>
-      <skip_taskbar>no</skip_taskbar>
     </application>
     <application class="mindset-os">
       <decor>no</decor>
       <maximized>yes</maximized>
       <fullscreen>no</fullscreen>
+      <layer>below</layer>
+      <skip_taskbar>yes</skip_taskbar>
       <focus>yes</focus>
-      <skip_taskbar>no</skip_taskbar>
     </application>
     <application name="mindset-os">
       <decor>no</decor>
       <maximized>yes</maximized>
       <fullscreen>no</fullscreen>
+      <layer>below</layer>
+      <skip_taskbar>yes</skip_taskbar>
       <focus>yes</focus>
     </application>
     <application name="mindset-shell">
       <decor>no</decor>
       <maximized>yes</maximized>
       <fullscreen>no</fullscreen>
+      <layer>below</layer>
+      <skip_taskbar>yes</skip_taskbar>
       <focus>yes</focus>
     </application>
     <application title="*MindSet*">
       <decor>no</decor>
       <maximized>yes</maximized>
       <fullscreen>no</fullscreen>
+      <layer>below</layer>
+      <skip_taskbar>yes</skip_taskbar>
       <focus>yes</focus>
     </application>
   </applications>

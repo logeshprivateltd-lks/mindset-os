@@ -5,6 +5,8 @@
 
 pub mod ai_tutor;
 pub mod browser;
+pub mod calculator;
+pub mod calendar;
 pub mod design_system;
 pub mod file_explorer;
 pub mod mindstore;
@@ -12,6 +14,8 @@ pub mod preferences;
 pub mod study_reader;
 pub mod system_monitor;
 pub mod tasks;
+pub mod terminal;
+pub mod text_editor;
 pub mod today;
 pub mod youtube_study;
 
@@ -94,6 +98,12 @@ pub fn render_window<'a>(
     pending_destructive_action: Option<&'a MaindyOsAction>,
     youtube_study: &'a youtube_study::YouTubeStudyState,
     mindstore: &'a mindstore::MindStoreState,
+    calculator: &'a calculator::CalculatorState,
+    calendar: &'a calendar::CalendarState,
+    text_editor: &'a text_editor::TextEditorState,
+    terminal: &'a terminal::TerminalState,
+    screen_size: (f32, f32),
+    focus_guard: preferences::FocusGuardUiState<'a>,
 ) -> Element<'a, Message> {
     let id = instance.id;
     let is_focused = core.wm.active_window() == Some(id);
@@ -211,9 +221,11 @@ pub fn render_window<'a>(
             h_space(),
             window_tag,
         ]
-        .padding([8, 14])
+        .padding([0, 14])
         .align_y(Alignment::Center),
     )
+    .height(38)
+    .align_y(Alignment::Center)
     .style(move |_t| window_titlebar_style(palette, is_focused));
 
     let draggable_header = mouse_area(header)
@@ -272,13 +284,26 @@ pub fn render_window<'a>(
             capsule_hint_open,
             pending_destructive_action,
         }),
-        WindowId::Settings => preferences::view(core, profile, palette, ai_activity_log, wifi),
+        WindowId::Settings => preferences::view(
+            core,
+            profile,
+            palette,
+            ai_activity_log,
+            wifi,
+            metrics,
+            screen_size,
+            focus_guard,
+        ),
         WindowId::SystemMonitor => system_monitor::view(metrics, palette),
         WindowId::FileVault => file_explorer::view(palette),
         WindowId::SearchBrowser => browser::view(palette, browser_status_note, wifi.network_status),
         WindowId::DesignSystem => design_system::view(palette),
         WindowId::YouTubeStudy => youtube_study::view(youtube_study, palette),
         WindowId::MindStore => mindstore::view(mindstore, palette),
+        WindowId::Calculator => calculator::view(calculator, palette),
+        WindowId::Calendar => calendar::view(calendar, profile, capsules, palette),
+        WindowId::TextEditor => text_editor::view(text_editor, palette),
+        WindowId::Terminal => terminal::view(terminal, palette),
         _ => render_generic(instance, palette),
     };
 

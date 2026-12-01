@@ -20,7 +20,7 @@ use iced::{Alignment, Color, Element};
 use mindset_core::{ActiveOverlay, MindSetCoreState, WindowId, WindowMode};
 
 use crate::theme::neumorphism::NeuPalette;
-use crate::theme::{frosted_glass_container, px_space, ThemePalette};
+use crate::theme::{px_space, ThemePalette};
 use crate::Message;
 
 const DOCK_OUTER_RADIUS: f32 = 22.0;
@@ -39,6 +39,10 @@ pub fn default_pinned_apps() -> std::collections::HashSet<WindowId> {
         WindowId::YouTubeStudy,
         WindowId::MindStore,
         WindowId::FileVault,
+        WindowId::Calendar,
+        WindowId::Calculator,
+        WindowId::TextEditor,
+        WindowId::Terminal,
         WindowId::SystemMonitor,
         WindowId::Settings,
     ]
@@ -156,7 +160,7 @@ pub fn view<'a>(
             WindowId::OdysseyMap,
             "🗺️",
             Color::from_rgb(0.28, 0.44, 0.88),
-            "3D Odyssey",
+            "Syllabus Roadmap",
             Message::OpenWindow(WindowId::OdysseyMap),
         ),
         (
@@ -170,14 +174,14 @@ pub fn view<'a>(
             WindowId::Tasks,
             "📋",
             Color::from_rgb(0.12, 0.72, 0.38),
-            "Focus Arena",
+            "Focus Planner",
             Message::OpenWindow(WindowId::Tasks),
         ),
         (
             WindowId::SearchBrowser,
             "🌐",
             Color::from_rgb(0.00, 0.48, 0.95),
-            "MindStrict",
+            "Study Browser",
             Message::LaunchMindSetBrowser(None),
         ),
         (
@@ -198,8 +202,36 @@ pub fn view<'a>(
             WindowId::FileVault,
             "📁",
             Color::from_rgb(0.90, 0.68, 0.12),
-            "Study Vault",
+            "Files",
             Message::OpenWindow(WindowId::FileVault),
+        ),
+        (
+            WindowId::Calendar,
+            "📅",
+            Color::from_rgb(0.21, 0.52, 0.89),
+            "Calendar",
+            Message::OpenWindow(WindowId::Calendar),
+        ),
+        (
+            WindowId::Calculator,
+            "🧮",
+            Color::from_rgb(0.32, 0.54, 0.78),
+            "Calculator",
+            Message::OpenWindow(WindowId::Calculator),
+        ),
+        (
+            WindowId::TextEditor,
+            "📄",
+            Color::from_rgb(0.72, 0.50, 0.18),
+            "Notes",
+            Message::OpenWindow(WindowId::TextEditor),
+        ),
+        (
+            WindowId::Terminal,
+            "⌨️",
+            Color::from_rgb(0.20, 0.22, 0.26),
+            "Terminal",
+            Message::OpenWindow(WindowId::Terminal),
         ),
         (
             WindowId::SystemMonitor,
@@ -318,6 +350,19 @@ pub fn view<'a>(
         dock_items = dock_items.push(area);
     }
 
-    let dock_inner = container(dock_items).padding(DOCK_SHELL_PADDING);
-    frosted_glass_container(palette, DOCK_OUTER_RADIUS, true, dock_inner)
+    let _ = palette;
+    container(dock_items)
+        .padding(DOCK_SHELL_PADDING)
+        .style(|_t| container::Style {
+            background: Some(iced::Background::Color(Color::from_rgba(
+                0.118, 0.118, 0.118, 0.85, // #1E1E1ED9
+            ))),
+            border: iced::Border {
+                color: Color::from_rgb8(0x3A, 0x3A, 0x3A),
+                width: 1.0,
+                radius: iced::border::Radius::from(DOCK_OUTER_RADIUS),
+            },
+            ..Default::default()
+        })
+        .into()
 }

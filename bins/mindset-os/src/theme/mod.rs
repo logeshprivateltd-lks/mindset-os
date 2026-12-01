@@ -23,11 +23,8 @@ pub const TYPE_SUBHEAD: u32 = 15; // Card headers, section subheads, prompt anch
 pub const TYPE_METRIC: u32 = 22; // Big metric countdowns, scores, victory XP numbers
 
 use iced::border::Radius;
-use iced::gradient::Linear;
 use iced::widget::{button, container, slider, text_input, Space};
-use iced::{
-    Background, Border, Color, Degrees, Element, Gradient, Length, Padding, Shadow, Vector,
-};
+use iced::{Background, Border, Color, Element, Length, Padding, Shadow, Vector};
 use mindset_core::ThemeMode;
 
 #[derive(Debug, Clone, Copy)]
@@ -58,17 +55,16 @@ impl ThemePalette {
         let mut palette = match mode {
             ThemeMode::AlpineGlass => Self {
                 mode,
-                background: Color::from_rgb(0.72, 0.84, 0.96),
-                // Glacier frosted glass (crisp icy slate base eliminating washed-out milky slabs):
-                glass_surface: Color::from_rgba(0.89, 0.93, 0.98, 0.84),
-                glass_surface_elevated: Color::from_rgba(0.91, 0.94, 0.98, 0.90),
-                glass_border: Color::from_rgba(0.10, 0.18, 0.30, 0.26),
-                glass_border_focused: Color::from_rgba(0.08, 0.42, 0.88, 0.92),
-                text_primary: Color::from_rgb(0.04, 0.07, 0.14),
-                text_secondary: Color::from_rgb(0.11, 0.16, 0.26),
-                text_muted: Color::from_rgb(0.16, 0.22, 0.33),
-                accent: Color::from_rgb(0.08, 0.44, 0.90),
-                accent_hover: Color::from_rgb(0.14, 0.52, 0.96),
+                background: Color::from_rgb8(0xFA, 0xFA, 0xFA),
+                glass_surface: Color::from_rgba(1.0, 1.0, 1.0, 0.94),
+                glass_surface_elevated: Color::from_rgba(0.95, 0.95, 0.96, 0.95),
+                glass_border: Color::from_rgb8(0xDC, 0xDC, 0xE0),
+                glass_border_focused: Color::from_rgba(0.208, 0.518, 0.894, 0.95),
+                text_primary: Color::from_rgb8(0x1C, 0x1C, 0x1E),
+                text_secondary: Color::from_rgb8(0x42, 0x42, 0x4A),
+                text_muted: Color::from_rgb8(0x4A, 0x4A, 0x52),
+                accent: Color::from_rgb8(0x35, 0x84, 0xE4),
+                accent_hover: Color::from_rgb(0.28, 0.58, 0.94),
                 accent_text: Color::from_rgb(1.0, 1.0, 1.0),
                 danger: Color::from_rgb(0.82, 0.18, 0.18),
                 success: Color::from_rgb(0.08, 0.58, 0.34),
@@ -76,18 +72,17 @@ impl ThemePalette {
             },
             ThemeMode::DarkSpace => Self {
                 mode,
-                background: Color::from_rgb(0.04, 0.06, 0.10),
-                // Translucent obsidian frosted glass with adaptive cool tint (>= 76% stability over any wallpaper):
-                glass_surface: Color::from_rgba(0.06, 0.09, 0.16, 0.78),
-                glass_surface_elevated: Color::from_rgba(0.08, 0.12, 0.21, 0.86),
-                glass_border: Color::from_rgba(1.0, 1.0, 1.0, 0.32),
-                glass_border_focused: Color::from_rgba(0.35, 0.72, 1.00, 0.88),
-                text_primary: Color::from_rgb(0.98, 0.99, 1.0),
-                text_secondary: Color::from_rgb(0.82, 0.87, 0.94),
-                text_muted: Color::from_rgb(0.67, 0.73, 0.83),
-                accent: Color::from_rgb(0.20, 0.62, 1.00), // Sky Cyan
-                accent_hover: Color::from_rgb(0.35, 0.72, 1.00),
-                accent_text: Color::from_rgb(0.98, 0.99, 1.0),
+                background: Color::from_rgb8(0x24, 0x24, 0x24),
+                glass_surface: Color::from_rgba(0.188, 0.188, 0.188, 0.94), // #303030
+                glass_surface_elevated: Color::from_rgba(0.165, 0.165, 0.165, 0.95), // #2A2A2A
+                glass_border: Color::from_rgb8(0x3A, 0x3A, 0x3A),
+                glass_border_focused: Color::from_rgba(0.208, 0.518, 0.894, 0.95),
+                text_primary: Color::from_rgb8(0xF5, 0xF5, 0xF5),
+                text_secondary: Color::from_rgb8(0xC8, 0xC8, 0xCE),
+                text_muted: Color::from_rgb8(0xB0, 0xB0, 0xB8),
+                accent: Color::from_rgb8(0x35, 0x84, 0xE4), // GNOME Adwaita Blue
+                accent_hover: Color::from_rgb(0.28, 0.58, 0.94),
+                accent_text: Color::from_rgb(1.0, 1.0, 1.0),
                 danger: Color::from_rgb(0.96, 0.34, 0.34),
                 success: Color::from_rgb(0.20, 0.84, 0.54),
                 warning: Color::from_rgb(0.98, 0.74, 0.24),
@@ -126,6 +121,23 @@ impl ThemePalette {
                 success: Color::from_rgb(0.20, 0.84, 0.54),
                 warning: Color::from_rgb(0.98, 0.74, 0.24),
             },
+            ThemeMode::ObsidianHighContrast => Self {
+                mode,
+                background: Color::from_rgb(0.04, 0.05, 0.07),
+                glass_surface: Color::from_rgba(0.08, 0.09, 0.12, 0.96),
+                glass_surface_elevated: Color::from_rgba(0.11, 0.13, 0.17, 0.98),
+                glass_border: Color::from_rgba(1.0, 1.0, 1.0, 0.48),
+                glass_border_focused: Color::from_rgba(0.35, 0.75, 1.0, 0.96),
+                text_primary: Color::from_rgb(1.0, 1.0, 1.0),
+                text_secondary: Color::from_rgb(0.90, 0.93, 0.97),
+                text_muted: Color::from_rgb(0.75, 0.80, 0.88),
+                accent: Color::from_rgb(0.24, 0.58, 0.96),
+                accent_hover: Color::from_rgb(0.38, 0.68, 1.0),
+                accent_text: Color::from_rgb(1.0, 1.0, 1.0),
+                danger: Color::from_rgb(1.0, 0.36, 0.36),
+                success: Color::from_rgb(0.24, 0.88, 0.56),
+                warning: Color::from_rgb(1.0, 0.78, 0.28),
+            },
         };
 
         palette.background.a = 1.0;
@@ -135,6 +147,19 @@ impl ThemePalette {
             palette.glass_surface_elevated.a = 0.96;
             palette.glass_border.a = palette.glass_border.a.min(0.24);
         }
+        palette
+    }
+
+    pub fn for_preferences(prefs: &mindset_core::SystemPreferences) -> Self {
+        let mut palette = Self::for_mode(prefs.theme);
+        let (r, g, b) = prefs.accent_color.rgb();
+        palette.accent = Color::from_rgb(r, g, b);
+        palette.accent_hover = Color::from_rgb(
+            (r + 0.10).min(1.0),
+            (g + 0.10).min(1.0),
+            (b + 0.10).min(1.0),
+        );
+        palette.glass_border_focused = Color::from_rgba(r, g, b, 0.92);
         palette
     }
 }
@@ -226,6 +251,7 @@ pub fn adaptive_frost_tint(palette: ThemePalette) -> Color {
         ThemeMode::DarkSpace => Color::from_rgba(0.06, 0.14, 0.28, 0.28), // 28% obsidian cyan tint
         ThemeMode::VioletNebula => Color::from_rgba(0.18, 0.10, 0.32, 0.28), // 28% nebula tint
         ThemeMode::SolarAmber => Color::from_rgba(0.18, 0.14, 0.08, 0.28), // 28% amber obsidian tint
+        ThemeMode::ObsidianHighContrast => Color::from_rgba(0.04, 0.06, 0.10, 0.32),
     }
 }
 
@@ -269,64 +295,27 @@ pub fn frosted_glass_style_with_low_vram(
         palette.glass_surface
     };
 
-    if low_vram {
-        // VirtualBox / software-renderer guard: single opaque-tinted surface fill (alpha = 0.96),
-        // zero multi-stop gradients, and zero drop-shadow blur passes to stop washout and lag.
-        let border_color = match palette.mode {
-            ThemeMode::AlpineGlass => Color::from_rgba(0.10, 0.18, 0.30, 0.24),
-            _ => Color::from_rgba(1.0, 1.0, 1.0, if elevated { 0.16 } else { 0.12 }),
-        };
-        return container::Style {
-            text_color: Some(palette.text_primary),
-            background: Some(Background::Color(Color { a: 0.96, ..scrim })),
-            border: Border {
-                color: border_color,
-                width: 1.0,
-                radius: Radius::from(radius),
-            },
-            shadow: Shadow::default(),
-            ..Default::default()
-        };
-    }
-
-    let tint = adaptive_frost_tint(palette);
-    let top_left_tint = blend_frost_tint(
-        Color {
-            a: if elevated { 0.32 } else { 0.28 },
-            ..tint
-        },
-        scrim,
-    );
-    let bottom_right_tint = blend_frost_tint(Color { a: 0.24, ..tint }, scrim);
-
-    let gradient = Linear::new(Degrees(135.0))
-        .add_stop(0.0, top_left_tint)
-        .add_stop(1.0, bottom_right_tint);
-
-    let border_color = match (palette.mode, elevated) {
-        (ThemeMode::AlpineGlass, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.65),
-        (ThemeMode::AlpineGlass, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.50),
-        (_, true) => Color::from_rgba(1.0, 1.0, 1.0, 0.26),
-        (_, false) => Color::from_rgba(1.0, 1.0, 1.0, 0.18),
-    };
-
-    let (shadow_alpha, blur_radius) = (
-        if elevated { 0.28 } else { 0.20 },
-        if elevated { 28.0 } else { 18.0 },
-    );
-
+    let border_color = palette.glass_border;
     container::Style {
         text_color: Some(palette.text_primary),
-        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        background: Some(Background::Color(if low_vram {
+            Color { a: 0.96, ..scrim }
+        } else {
+            scrim
+        })),
         border: Border {
             color: border_color,
             width: 1.0,
-            radius: Radius::from(radius),
+            radius: Radius::from(radius.min(12.0)),
         },
-        shadow: Shadow {
-            color: Color::from_rgba(0.02, 0.06, 0.16, shadow_alpha),
-            offset: Vector::new(0.0, if elevated { 10.0 } else { 6.0 }),
-            blur_radius,
+        shadow: if low_vram {
+            Shadow::default()
+        } else {
+            Shadow {
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.25),
+                offset: Vector::new(0.0, 4.0),
+                blur_radius: 8.0,
+            }
         },
         ..Default::default()
     }
@@ -449,72 +438,62 @@ pub fn modal_backdrop() -> container::Style {
 /// shadows in VM mode, and guaranteed zero bleed-through over desktop).
 pub fn window_chrome_style(palette: ThemePalette, is_focused: bool) -> container::Style {
     let low_vram = crate::is_low_vram_or_vm_mode();
-    let neu = NeuPalette::for_theme(palette.mode);
     let border_color = if is_focused {
         palette.glass_border_focused
     } else {
-        Color {
-            a: if low_vram { 0.24 } else { 0.35 },
-            ..neu.shadow_light
-        }
-    };
-    let bg = if low_vram {
-        Color {
-            a: 0.96,
-            ..neu.surface_base
-        }
-    } else {
-        neu.surface_base
+        palette.glass_border
     };
     let shadow = if low_vram {
         Shadow::default()
     } else {
         Shadow {
-            color: Color::from_rgba(
-                neu.shadow_dark.r,
-                neu.shadow_dark.g,
-                neu.shadow_dark.b,
-                if is_focused { 0.56 } else { 0.30 },
-            ),
-            offset: Vector::new(0.0, if is_focused { 14.0 } else { 6.0 }),
-            blur_radius: if is_focused { 36.0 } else { 18.0 },
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.25),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 8.0,
         }
     };
 
     container::Style {
-        text_color: Some(neu.text_primary),
-        background: Some(Background::Color(bg)),
+        text_color: Some(palette.text_primary),
+        background: Some(Background::Color(palette.background)),
         border: Border {
             color: border_color,
-            width: if is_focused { 1.5 } else { 1.0 },
-            radius: Radius::from(16.0),
+            width: 1.0,
+            radius: Radius::from(12.0),
         },
         shadow,
         ..Default::default()
     }
 }
 
-/// Native OS window titlebar style using extruded matte Neomorphic surface.
+/// Native OS window titlebar style using matte Adwaita headerbar (#1E1E1E / #EBEBED).
 pub fn window_titlebar_style(palette: ThemePalette, is_focused: bool) -> container::Style {
-    let neu = NeuPalette::for_theme(palette.mode);
-    let bg_color = if is_focused {
-        neu.surface_elevated
-    } else {
-        neu.surface_base
+    let bg_color = match palette.mode {
+        ThemeMode::AlpineGlass => {
+            if is_focused {
+                Color::from_rgb8(0xEB, 0xEB, 0xED)
+            } else {
+                Color::from_rgb8(0xF2, 0xF2, 0xF4)
+            }
+        }
+        _ => {
+            if is_focused {
+                Color::from_rgb8(0x1E, 0x1E, 0x1E)
+            } else {
+                Color::from_rgb8(0x26, 0x26, 0x26)
+            }
+        }
     };
 
     container::Style {
-        text_color: Some(neu.text_primary),
+        text_color: Some(palette.text_primary),
         background: Some(Background::Color(bg_color)),
         border: Border {
-            color: Color {
-                a: 0.35,
-                ..neu.shadow_light
-            },
-            width: 0.5,
+            color: palette.glass_border,
+            width: 1.0,
             radius: Radius {
-                top_left: 16.0,
-                top_right: 16.0,
+                top_left: 12.0,
+                top_right: 12.0,
                 bottom_left: 0.0,
                 bottom_right: 0.0,
             },

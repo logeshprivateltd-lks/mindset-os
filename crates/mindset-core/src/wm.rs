@@ -21,6 +21,10 @@ pub enum WindowId {
     DesignSystem,
     YouTubeStudy,
     MindStore,
+    Calculator,
+    Calendar,
+    TextEditor,
+    Terminal,
 }
 
 impl WindowId {
@@ -29,17 +33,21 @@ impl WindowId {
             WindowId::Today => "Today — Deep Focus Dashboard",
             WindowId::Tasks => "Syllabus Quotas & Goals",
             WindowId::StudyReader => "Study Session Reader",
-            WindowId::OdysseyMap => "3D Syllabus Odyssey",
+            WindowId::OdysseyMap => "Syllabus Roadmap",
             WindowId::Scratchpad => "Quick Study Scratchpad",
             WindowId::LayaAiChat => "Maindy AI Tutor",
             WindowId::ProgressStats => "Progress & Analytics",
             WindowId::Settings => "MindSet Preferences",
             WindowId::SystemMonitor => "System Resource Monitor",
-            WindowId::FileVault => "Student File Vault",
+            WindowId::FileVault => "Files",
             WindowId::SearchBrowser => "MindStrict Safe Browser",
             WindowId::DesignSystem => "Liquidmorphism Design System",
             WindowId::YouTubeStudy => "YouTube Study",
             WindowId::MindStore => "MindStore — .ms App Hub",
+            WindowId::Calculator => "Calculator",
+            WindowId::Calendar => "Calendar",
+            WindowId::TextEditor => "Text Editor",
+            WindowId::Terminal => "Terminal",
         }
     }
 
@@ -59,6 +67,10 @@ impl WindowId {
             WindowId::DesignSystem => "🎨",
             WindowId::YouTubeStudy => "📺",
             WindowId::MindStore => "🛍️",
+            WindowId::Calculator => "🧮",
+            WindowId::Calendar => "📅",
+            WindowId::TextEditor => "📄",
+            WindowId::Terminal => "⌨️",
         }
     }
 
@@ -71,13 +83,17 @@ impl WindowId {
             WindowId::Scratchpad => (660.0, 480.0),
             WindowId::LayaAiChat => (760.0, 540.0),
             WindowId::ProgressStats => (800.0, 520.0),
-            WindowId::Settings => (720.0, 480.0),
+            WindowId::Settings => (780.0, 540.0),
             WindowId::SystemMonitor => (680.0, 440.0),
-            WindowId::FileVault => (740.0, 480.0),
+            WindowId::FileVault => (780.0, 520.0),
             WindowId::SearchBrowser => (960.0, 600.0),
             WindowId::DesignSystem => (800.0, 540.0),
             WindowId::YouTubeStudy => (960.0, 620.0),
             WindowId::MindStore => (920.0, 600.0),
+            WindowId::Calculator => (360.0, 480.0),
+            WindowId::Calendar => (760.0, 540.0),
+            WindowId::TextEditor => (720.0, 520.0),
+            WindowId::Terminal => (740.0, 480.0),
         }
     }
 }
@@ -286,6 +302,12 @@ impl WindowManager {
             WindowId::FileVault,
             WindowId::SearchBrowser,
             WindowId::DesignSystem,
+            WindowId::YouTubeStudy,
+            WindowId::MindStore,
+            WindowId::Calculator,
+            WindowId::Calendar,
+            WindowId::TextEditor,
+            WindowId::Terminal,
         ];
 
         let mut windows = Vec::new();

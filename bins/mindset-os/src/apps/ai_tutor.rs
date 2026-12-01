@@ -1268,7 +1268,7 @@ fn render_capsule_theater<'a>(p: &MaindyStudioProps<'a>, neu: &NeuPalette) -> El
             .padding([8, 14]),
             h_space(),
             button(
-                text("⚔️ Verify in Boss Battle")
+                text("✓ Verify in Mastery Assessment")
                     .size(11)
                     .color(neu.text_primary)
                     .wrapping(text::Wrapping::None),

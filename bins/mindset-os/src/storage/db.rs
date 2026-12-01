@@ -525,6 +525,11 @@ impl StorageManager {
                 auto_lock_minutes INTEGER NOT NULL DEFAULT 5,
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
                 locked_until TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS system_preferences (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                prefs_json TEXT NOT NULL
             );",
         )?;
 
@@ -887,6 +892,29 @@ impl StorageManager {
 
         let _ = self.save_scratchpad(&initial_text);
         initial_text
+    }
+
+    pub fn save_system_preferences(&self, prefs: &mindset_core::SystemPreferences) -> Result<()> {
+        let conn = self.open_connection()?;
+        let json = serde_json::to_string(prefs).unwrap_or_else(|_| "{}".to_string());
+        conn.execute(
+            "INSERT INTO system_preferences (id, prefs_json) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET prefs_json = excluded.prefs_json",
+            params![json],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_system_preferences(&self) -> Option<mindset_core::SystemPreferences> {
+        let conn = self.open_connection().ok()?;
+        let json: String = conn
+            .query_row(
+                "SELECT prefs_json FROM system_preferences WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .ok()?;
+        serde_json::from_str(&json).ok()
     }
 
     pub fn save_profile(&self, p: &UserProfile) -> Result<()> {

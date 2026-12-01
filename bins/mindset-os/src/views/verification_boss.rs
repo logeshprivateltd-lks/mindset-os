@@ -27,7 +27,7 @@ pub fn view<'a>(
     let session = match &core.boss_session {
         Some(s) => s,
         None => {
-            return container(text("No active Boss Battle session.").size(TYPE_SUBHEAD))
+            return container(text("No active Mastery Assessment session.").size(TYPE_SUBHEAD))
                 .padding(20)
                 .into()
         }
@@ -302,7 +302,7 @@ pub fn view<'a>(
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-            text("No penalty applied. Review the targeted micro-refresher below, then retry the Boss Battle.")
+            text("No penalty applied. Review the targeted micro-refresher below, then retry the Mastery Assessment.")
                 .size(TYPE_BODY)
                 .color(palette.text_primary),
             container(

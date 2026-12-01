@@ -9,6 +9,130 @@ pub enum ThemeMode {
     DarkSpace,
     VioletNebula,
     SolarAmber,
+    ObsidianHighContrast,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AccentColor {
+    #[default]
+    Blue,
+    Purple,
+    Teal,
+    Green,
+    Orange,
+    Rose,
+}
+
+impl AccentColor {
+    pub const ALL: [Self; 6] = [
+        Self::Blue,
+        Self::Purple,
+        Self::Teal,
+        Self::Green,
+        Self::Orange,
+        Self::Rose,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Blue => "Blue",
+            Self::Purple => "Purple",
+            Self::Teal => "Teal",
+            Self::Green => "Green",
+            Self::Orange => "Orange",
+            Self::Rose => "Rose",
+        }
+    }
+
+    pub fn rgb(self) -> (f32, f32, f32) {
+        match self {
+            Self::Blue => (0.21, 0.52, 0.89),   // GNOME Adwaita Blue
+            Self::Purple => (0.57, 0.35, 0.90), // Violet Accent
+            Self::Teal => (0.09, 0.69, 0.67),   // Calm Teal
+            Self::Green => (0.18, 0.76, 0.49),  // Emerald Focus
+            Self::Orange => (0.90, 0.49, 0.13), // Warm Amber-Orange
+            Self::Rose => (0.88, 0.30, 0.45),   // Coral Rose
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WallpaperPreset {
+    #[default]
+    GradientSunset,
+    MidnightAurora,
+    OceanGlass,
+    MinimalDarkGrid,
+    SoftDawn,
+    FocusSlate,
+    Custom,
+}
+
+impl WallpaperPreset {
+    pub const BUILTINS: [Self; 6] = [
+        Self::GradientSunset,
+        Self::MidnightAurora,
+        Self::OceanGlass,
+        Self::MinimalDarkGrid,
+        Self::SoftDawn,
+        Self::FocusSlate,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::GradientSunset => "Gradient Sunset",
+            Self::MidnightAurora => "Midnight Aurora",
+            Self::OceanGlass => "Ocean Glass",
+            Self::MinimalDarkGrid => "Minimal Dark Grid",
+            Self::SoftDawn => "Soft Dawn",
+            Self::FocusSlate => "Focus Slate",
+            Self::Custom => "Custom Image",
+        }
+    }
+
+    pub fn colors(self) -> ((f32, f32, f32), (f32, f32, f32)) {
+        match self {
+            Self::GradientSunset => ((0.16, 0.10, 0.24), (0.48, 0.20, 0.28)),
+            Self::MidnightAurora => ((0.05, 0.09, 0.16), (0.08, 0.24, 0.28)),
+            Self::OceanGlass => ((0.06, 0.14, 0.26), (0.11, 0.32, 0.46)),
+            Self::MinimalDarkGrid => ((0.09, 0.10, 0.12), (0.14, 0.15, 0.18)),
+            Self::SoftDawn => ((0.20, 0.24, 0.34), (0.34, 0.32, 0.42)),
+            Self::FocusSlate | Self::Custom => ((0.10, 0.12, 0.16), (0.16, 0.19, 0.25)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DockPosition {
+    #[default]
+    Bottom,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CornerStyle {
+    Sharp,
+    #[default]
+    Rounded,
+    Pill,
+}
+
+impl CornerStyle {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sharp => "Sharp",
+            Self::Rounded => "Rounded",
+            Self::Pill => "Pill",
+        }
+    }
+
+    pub fn radius_px(self) -> f32 {
+        match self {
+            Self::Sharp => 4.0,
+            Self::Rounded => 12.0,
+            Self::Pill => 20.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -20,6 +144,9 @@ pub enum PreferencesTab {
     LanguageRegion,
     MaindyAiKeys,
     HardwarePower,
+    Sound,
+    Displays,
+    MouseTouchpad,
 }
 
 impl PreferencesTab {
@@ -31,6 +158,9 @@ impl PreferencesTab {
             3 => Self::LanguageRegion,
             4 => Self::MaindyAiKeys,
             5 => Self::HardwarePower,
+            6 => Self::Sound,
+            7 => Self::Displays,
+            8 => Self::MouseTouchpad,
             _ => Self::Appearance,
         }
     }
@@ -43,17 +173,23 @@ impl PreferencesTab {
             Self::LanguageRegion => 3,
             Self::MaindyAiKeys => 4,
             Self::HardwarePower => 5,
+            Self::Sound => 6,
+            Self::Displays => 7,
+            Self::MouseTouchpad => 8,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Appearance => "🎨 Appearance",
-            Self::FocusShields => "🎯 Focus & Shields",
-            Self::AudioRadios => "🔊 Audio & Radios",
+            Self::FocusShields => "🎯 Focus Guard",
+            Self::AudioRadios => "📶 Wi-Fi & Network",
             Self::LanguageRegion => "🌐 Language & Region",
             Self::MaindyAiKeys => "🧠 Maindy AI & Keys",
-            Self::HardwarePower => "💻 Hardware & Power",
+            Self::HardwarePower => "💻 About & System",
+            Self::Sound => "🔊 Sound",
+            Self::Displays => "🖥️ Displays",
+            Self::MouseTouchpad => "🖱️ Mouse & Touchpad",
         }
     }
 }
@@ -76,10 +212,46 @@ pub struct SystemPreferences {
     pub prev_wifi: bool,
     #[serde(default = "default_true")]
     pub prev_bluetooth: bool,
+    #[serde(default)]
+    pub accent_color: AccentColor,
+    #[serde(default)]
+    pub wallpaper_preset: WallpaperPreset,
+    #[serde(default)]
+    pub custom_wallpaper_path: Option<String>,
+    #[serde(default)]
+    pub dock_position: DockPosition,
+    #[serde(default = "default_dock_icon_size")]
+    pub dock_icon_size: f32,
+    #[serde(default)]
+    pub auto_hide_dock: bool,
+    #[serde(default = "default_true")]
+    pub show_desktop_icons: bool,
+    #[serde(default)]
+    pub corner_style: CornerStyle,
+    #[serde(default = "default_true")]
+    pub smooth_animations: bool,
+    #[serde(default)]
+    pub sound_muted: bool,
+    #[serde(default)]
+    pub night_light_warmth: f32,
+    #[serde(default = "default_true")]
+    pub natural_scrolling: bool,
+    #[serde(default = "default_one")]
+    pub pointer_speed: f32,
+    #[serde(default)]
+    pub primary_button_right: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_dock_icon_size() -> f32 {
+    36.0
+}
+
+fn default_one() -> f32 {
+    1.0
 }
 
 impl Default for SystemPreferences {
@@ -97,6 +269,20 @@ impl Default for SystemPreferences {
             airplane_mode: false,
             prev_wifi: true,
             prev_bluetooth: true,
+            accent_color: AccentColor::Blue,
+            wallpaper_preset: WallpaperPreset::GradientSunset,
+            custom_wallpaper_path: None,
+            dock_position: DockPosition::Bottom,
+            dock_icon_size: 36.0,
+            auto_hide_dock: false,
+            show_desktop_icons: true,
+            corner_style: CornerStyle::Rounded,
+            smooth_animations: true,
+            sound_muted: false,
+            night_light_warmth: 0.0,
+            natural_scrolling: true,
+            pointer_speed: 1.0,
+            primary_button_right: false,
         }
     }
 }

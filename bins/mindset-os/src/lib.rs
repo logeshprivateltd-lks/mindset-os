@@ -122,6 +122,7 @@ fn filter_runtime_event(ev: Event, _status: event::Status, _id: window::Id) -> O
             DRAG_EVENT_PASS_THROUGH.store(false, Ordering::Relaxed);
             Some(Message::EventOccurred(ev))
         }
+        Event::Mouse(mouse::Event::CursorLeft) => Some(Message::DockHovered(None)),
         Event::Window(window::Event::Resized(_))
         | Event::Keyboard(keyboard::Event::KeyPressed { .. }) => Some(Message::EventOccurred(ev)),
         _ => None,
@@ -539,6 +540,53 @@ pub enum Message {
     ContextDockTogglePin,
     ContextDockQuit,
     ContextMenuCancel,
+    // Files App Navigation & Actions
+    VaultNavigateBack,
+    VaultNavigateForward,
+    VaultToggleViewMode,
+    VaultCreateNewFolder,
+    // Personalization & Settings
+    SelectAccentColor(mindset_core::AccentColor),
+    SelectWallpaperPreset(mindset_core::WallpaperPreset),
+    PickCustomWallpaper,
+    SetDockPosition(mindset_core::DockPosition),
+    SetDockIconSize(f32),
+    ToggleAutoHideDock,
+    ToggleShowDesktopIcons,
+    SetCornerStyle(mindset_core::CornerStyle),
+    ToggleSmoothAnimations,
+    ToggleSoundMute,
+    PlayAlertTestSound,
+    SetNightLightWarmth(f32),
+    ToggleNaturalScrolling,
+    SetPointerSpeed(f32),
+    SetPrimaryMouseButton(bool),
+    // Focus Guard Settings UI
+    FocusGuardToggleMaster,
+    FocusGuardToggleCategory(String),
+    FocusGuardBlockedInputChanged(String),
+    FocusGuardAddBlockedDomain,
+    FocusGuardAllowlistInputChanged(String),
+    FocusGuardAddAllowlistDomain,
+    // Base OS Utilities: Calculator, Calendar, Text Editor, Terminal, Firefox ESR
+    CalcPressKey(String),
+    CalcSetScientific(bool),
+    CalendarPrevMonth,
+    CalendarNextMonth,
+    CalendarGoToday,
+    CalendarSelectDay(u32),
+    CalendarSetWeekView(bool),
+    TextEditorNew,
+    TextEditorPickOpen,
+    TextEditorNameChanged(String),
+    TextEditorContentChanged(String),
+    TextEditorSave,
+    TerminalInputChanged(String),
+    TerminalSubmit,
+    TerminalFinished(std::path::PathBuf, Vec<String>),
+    TerminalClear,
+    TerminalLaunchNative,
+    LaunchFirefoxEsr,
 }
 
 pub struct MindSetApp {
@@ -659,6 +707,20 @@ pub struct MindSetApp {
     pub selected_desktop_icon: Option<std::path::PathBuf>,
     pub pinned_dock_apps: std::collections::HashSet<WindowId>,
     pub context_menu: Option<shell::context_menu::ContextMenuState>,
+    // Base OS Utilities & Focus Guard Settings State
+    pub calculator: apps::calculator::CalculatorState,
+    pub calendar: apps::calendar::CalendarState,
+    pub text_editor: apps::text_editor::TextEditorState,
+    pub terminal: apps::terminal::TerminalState,
+    pub fg_master_enabled: bool,
+    pub fg_block_youtube: bool,
+    pub fg_block_social: bool,
+    pub fg_block_gaming: bool,
+    pub fg_block_ott: bool,
+    pub fg_custom_blocked_input: String,
+    pub fg_custom_blocked_domains: Vec<String>,
+    pub fg_allowlist_input: String,
+    pub fg_allowlist_domains: Vec<String>,
 }
 
 impl Default for MindSetApp {
@@ -728,6 +790,9 @@ impl MindSetApp {
         let onboarding_data = onboarding::OnboardingData::new_with_profile(profile.clone());
 
         let mut core = MindSetCoreState::new();
+        if let Some(saved_prefs) = storage.load_system_preferences() {
+            core.preferences = saved_prefs;
+        }
         if let Some(mut saved_plan) = storage.load_capsule_plan() {
             let healed =
                 mindset_core::CapsulePlanner::reconcile_elapsed_days(&mut saved_plan, &today_str);
@@ -956,6 +1021,19 @@ impl MindSetApp {
             selected_desktop_icon: None,
             pinned_dock_apps: shell::dock::default_pinned_apps(),
             context_menu: None,
+            calculator: apps::calculator::CalculatorState::default(),
+            calendar: apps::calendar::CalendarState::default(),
+            text_editor: apps::text_editor::TextEditorState::default(),
+            terminal: apps::terminal::TerminalState::default(),
+            fg_master_enabled: true,
+            fg_block_youtube: false,
+            fg_block_social: true,
+            fg_block_gaming: true,
+            fg_block_ott: true,
+            fg_custom_blocked_input: String::new(),
+            fg_custom_blocked_domains: vec!["instagram.com".into(), "tiktok.com".into()],
+            fg_allowlist_input: String::new(),
+            fg_allowlist_domains: vec!["ncert.nic.in".into(), "arxiv.org".into()],
         }
     }
 
@@ -1966,7 +2044,11 @@ impl MindSetApp {
                     mindset_core::ThemeMode::DarkSpace => "DarkSpace".to_string(),
                     mindset_core::ThemeMode::VioletNebula => "VioletNebula".to_string(),
                     mindset_core::ThemeMode::SolarAmber => "SolarAmber".to_string(),
+                    mindset_core::ThemeMode::ObsidianHighContrast => {
+                        "ObsidianHighContrast".to_string()
+                    }
                 };
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
                 return self.queue_debounced_save(true, false, false);
             }
             Message::ToggleWifi => {
@@ -4207,46 +4289,52 @@ impl MindSetApp {
                     let apps_root = mindset_sys::store::MsPackageManager::default_apps_root();
                     let tmp_ms = std::env::temp_dir().join(format!("{app_id}.ms"));
                     let payload = serde_json::to_vec_pretty(&entry.manifest).unwrap_or_default();
-                    if let Ok(digest) = mindset_sys::store::MsPackageManager::build_ms_archive(
+                    match mindset_sys::store::MsPackageManager::build_ms_archive(
                         &tmp_ms,
                         &entry.manifest,
                         &entry.manifest.entrypoint,
                         &payload,
                     ) {
-                        match mindset_sys::store::MsPackageManager::install_ms_archive(
-                            &tmp_ms,
-                            &apps_root,
-                            Some(&digest),
-                        ) {
-                            Ok(inst) => {
-                                let manifest_json =
-                                    serde_json::to_string(&inst.manifest).unwrap_or_default();
-                                let _ = self.storage.save_installed_ms_app(
-                                    &inst.manifest.id,
-                                    &inst.manifest.name,
-                                    &inst.manifest.version,
-                                    inst.manifest.kind.label(),
-                                    &manifest_json,
-                                    &inst.install_dir.to_string_lossy(),
-                                );
-                                if !self.mindstore_state.installed_ids.contains(&app_id) {
-                                    self.mindstore_state.installed_ids.push(app_id.clone());
+                        Ok(digest) => {
+                            match mindset_sys::store::MsPackageManager::install_ms_archive(
+                                &tmp_ms,
+                                &apps_root,
+                                Some(&digest),
+                            ) {
+                                Ok(inst) => {
+                                    let manifest_json =
+                                        serde_json::to_string(&inst.manifest).unwrap_or_default();
+                                    let _ = self.storage.save_installed_ms_app(
+                                        &inst.manifest.id,
+                                        &inst.manifest.name,
+                                        &inst.manifest.version,
+                                        inst.manifest.kind.label(),
+                                        &manifest_json,
+                                        &inst.install_dir.to_string_lossy(),
+                                    );
+                                    if !self.mindstore_state.installed_ids.contains(&app_id) {
+                                        self.mindstore_state.installed_ids.push(app_id.clone());
+                                    }
+                                    self.mindstore_state.status_message = Some(format!(
+                                        "Installed {} (.ms verified SHA-256)",
+                                        inst.manifest.name
+                                    ));
+                                    self.core.toast_queue.push(
+                                        "MindStore App Installed",
+                                        format!("{} is ready to launch.", inst.manifest.name),
+                                        "🛍️",
+                                    );
                                 }
-                                self.mindstore_state.status_message = Some(format!(
-                                    "Installed {} (.ms verified SHA-256)",
-                                    inst.manifest.name
-                                ));
-                                self.core.toast_queue.push(
-                                    "MindStore App Installed",
-                                    format!("{} is ready to launch.", inst.manifest.name),
-                                    "🛍️",
-                                );
+                                Err(e) => {
+                                    self.mindstore_state.status_message = Some(e);
+                                }
                             }
-                            Err(e) => {
-                                self.mindstore_state.status_message = Some(e);
-                            }
+                            let _ = std::fs::remove_file(&tmp_ms);
                         }
-                        let _ = std::fs::remove_file(&tmp_ms);
+                        Err(e) => {
+                            self.mindstore_state.status_message =
+                                Some(format!("Package build failed: {e}"));
+                        }
                     }
                 }
             }
@@ -4710,6 +4798,11 @@ impl MindSetApp {
                 // Ctrl+K -> Toggle Dynamic Island Search
                 if modifiers.control() {
                     if let Key::Character(c) = &key {
+                        if (c.as_str() == "s" || c.as_str() == "S")
+                            && self.core.wm.active_window() == Some(WindowId::TextEditor)
+                        {
+                            return self.update(Message::TextEditorSave);
+                        }
                         if c.as_str() == "k" || c.as_str() == "K" {
                             if self.island_mode == shell::dynamic_island::IslandMode::Search {
                                 self.island_mode = shell::dynamic_island::IslandMode::Compact;
@@ -5452,6 +5545,240 @@ impl MindSetApp {
                 self.context_menu = None;
                 self.core.wm.close_overlays();
             }
+            Message::VaultNavigateBack => {
+                apps::file_explorer::navigate_back();
+            }
+            Message::VaultNavigateForward => {
+                apps::file_explorer::navigate_forward();
+            }
+            Message::VaultToggleViewMode => {
+                apps::file_explorer::toggle_view_mode();
+            }
+            Message::VaultCreateNewFolder => {
+                if let Err(e) = apps::file_explorer::create_new_folder_in_current() {
+                    self.core.toast_queue.warning("New Folder", e, None, None);
+                } else {
+                    self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                }
+            }
+            Message::SelectAccentColor(accent) => {
+                self.core.preferences.accent_color = accent;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::SelectWallpaperPreset(preset) => {
+                self.core.preferences.wallpaper_preset = preset;
+                self.wallpaper_canvas_cache.clear();
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::PickCustomWallpaper => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file()
+                {
+                    let p_str = path.display().to_string();
+                    self.core.preferences.wallpaper_preset = mindset_core::WallpaperPreset::Custom;
+                    self.core.preferences.custom_wallpaper_path = Some(p_str.clone());
+                    self.wallpaper_handle = Some(iced::widget::image::Handle::from_path(path));
+                    self.wallpaper_canvas_cache.clear();
+                    self.profile.wallpaper_path = p_str;
+                    let _ = self.storage.save_system_preferences(&self.core.preferences);
+                    return self.queue_debounced_save(true, false, true);
+                }
+            }
+            Message::SetDockPosition(pos) => {
+                self.core.preferences.dock_position = pos;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::SetDockIconSize(size) => {
+                self.core.preferences.dock_icon_size = size.clamp(28.0, 48.0);
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::ToggleAutoHideDock => {
+                self.core.preferences.auto_hide_dock = !self.core.preferences.auto_hide_dock;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::ToggleShowDesktopIcons => {
+                self.core.preferences.show_desktop_icons =
+                    !self.core.preferences.show_desktop_icons;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::SetCornerStyle(style) => {
+                self.core.preferences.corner_style = style;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::ToggleSmoothAnimations => {
+                self.core.preferences.smooth_animations = !self.core.preferences.smooth_animations;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::ToggleSoundMute => {
+                self.core.preferences.sound_muted = !self.core.preferences.sound_muted;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::PlayAlertTestSound => {
+                if !self.core.preferences.sound_muted {
+                    self.audio_player.play_chime();
+                }
+            }
+            Message::SetNightLightWarmth(w) => {
+                self.core.preferences.night_light_warmth = w.clamp(0.0, 1.0);
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::ToggleNaturalScrolling => {
+                self.core.preferences.natural_scrolling = !self.core.preferences.natural_scrolling;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::SetPointerSpeed(s) => {
+                self.core.preferences.pointer_speed = s.clamp(0.5, 2.0);
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::SetPrimaryMouseButton(right) => {
+                self.core.preferences.primary_button_right = right;
+                let _ = self.storage.save_system_preferences(&self.core.preferences);
+            }
+            Message::FocusGuardToggleMaster => {
+                self.fg_master_enabled = !self.fg_master_enabled;
+            }
+            Message::FocusGuardToggleCategory(cat) => match cat.as_str() {
+                "youtube" => self.fg_block_youtube = !self.fg_block_youtube,
+                "social" => self.fg_block_social = !self.fg_block_social,
+                "gaming" => self.fg_block_gaming = !self.fg_block_gaming,
+                "ott" => self.fg_block_ott = !self.fg_block_ott,
+                _ => {}
+            },
+            Message::FocusGuardBlockedInputChanged(v) => {
+                self.fg_custom_blocked_input = v;
+            }
+            Message::FocusGuardAddBlockedDomain => {
+                let d = self.fg_custom_blocked_input.trim().to_lowercase();
+                if !d.is_empty() && !self.fg_custom_blocked_domains.contains(&d) {
+                    self.fg_custom_blocked_domains.push(d);
+                    self.fg_custom_blocked_input.clear();
+                }
+            }
+            Message::FocusGuardAllowlistInputChanged(v) => {
+                self.fg_allowlist_input = v;
+            }
+            Message::FocusGuardAddAllowlistDomain => {
+                let d = self.fg_allowlist_input.trim().to_lowercase();
+                if !d.is_empty() && !self.fg_allowlist_domains.contains(&d) {
+                    self.fg_allowlist_domains.push(d);
+                    self.fg_allowlist_input.clear();
+                }
+            }
+            Message::CalcPressKey(k) => {
+                self.calculator.press_key(&k);
+            }
+            Message::CalcSetScientific(sci) => {
+                self.calculator.scientific_mode = sci;
+            }
+            Message::CalendarPrevMonth => {
+                self.calendar.prev_month();
+            }
+            Message::CalendarNextMonth => {
+                self.calendar.next_month();
+            }
+            Message::CalendarGoToday => {
+                self.calendar.go_today();
+            }
+            Message::CalendarSelectDay(day) => {
+                self.calendar.selected_day = day;
+            }
+            Message::CalendarSetWeekView(week) => {
+                self.calendar.week_view = week;
+            }
+            Message::TextEditorNew => {
+                self.text_editor.new_note();
+            }
+            Message::TextEditorPickOpen => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Text / Markdown", &["txt", "md", "notes", "rs"])
+                    .pick_file()
+                {
+                    self.text_editor.open_file(path);
+                }
+            }
+            Message::TextEditorNameChanged(name) => {
+                self.text_editor.file_name = name;
+                self.text_editor.dirty = true;
+            }
+            Message::TextEditorContentChanged(content) => {
+                self.text_editor.content = content;
+                self.text_editor.dirty = true;
+            }
+            Message::TextEditorSave => match self.text_editor.save_current() {
+                Ok(saved) => {
+                    self.desktop_icons = shell::context_menu::scan_desktop_icons();
+                    self.core.toast_queue.push(
+                        "File Saved",
+                        format!("Saved {}", saved.display()),
+                        "💾",
+                    );
+                }
+                Err(e) => {
+                    self.core.toast_queue.warning("Save Failed", e, None, None);
+                }
+            },
+            Message::TerminalInputChanged(val) => {
+                self.terminal.command_input = val;
+            }
+            Message::TerminalSubmit => {
+                let cmd = self.terminal.command_input.trim().to_string();
+                if cmd.is_empty() {
+                    return Task::none();
+                }
+                if cmd == "clear" {
+                    self.terminal.output_lines.clear();
+                    self.terminal.command_input.clear();
+                    return Task::none();
+                }
+                self.terminal.output_lines.push(format!("$ {cmd}"));
+                self.terminal.command_input.clear();
+                self.terminal.is_running = true;
+                let cwd = self.terminal.cwd.clone();
+                return Task::perform(
+                    apps::terminal::run_command_async(cwd, cmd),
+                    |(next_cwd, lines)| Message::TerminalFinished(next_cwd, lines),
+                );
+            }
+            Message::TerminalFinished(next_cwd, lines) => {
+                self.terminal.cwd = next_cwd;
+                self.terminal.is_running = false;
+                self.terminal.output_lines.extend(lines);
+                if self.terminal.output_lines.len() > 250 {
+                    let excess = self.terminal.output_lines.len() - 250;
+                    self.terminal.output_lines.drain(0..excess);
+                }
+            }
+            Message::TerminalClear => {
+                self.terminal.output_lines.clear();
+            }
+            Message::TerminalLaunchNative => {
+                shell::context_menu::spawn_terminal_in_dir(&self.terminal.cwd);
+            }
+            Message::LaunchFirefoxEsr => {
+                tokio::spawn(async {
+                    #[cfg(target_os = "linux")]
+                    {
+                        for bin in ["firefox-esr", "firefox"] {
+                            if tokio::process::Command::new(bin)
+                                .arg("https://ncert.nic.in/textbook.php")
+                                .spawn()
+                                .is_ok()
+                            {
+                                return;
+                            }
+                        }
+                    }
+                    #[cfg(target_os = "windows")]
+                    {
+                        let _ = tokio::process::Command::new("cmd")
+                            .args(["/C", "start", "https://ncert.nic.in/textbook.php"])
+                            .spawn();
+                    }
+                });
+                self.browser_status_note =
+                    Some("Launched Firefox ESR with Focus Guard policy.".to_string());
+            }
             Message::EventOccurred(_) => {}
         }
 
@@ -5459,7 +5786,7 @@ impl MindSetApp {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let palette = ThemePalette::for_mode(self.core.preferences.theme);
+        let palette = ThemePalette::for_preferences(&self.core.preferences);
 
         // 0. Liquidmorphism "HELLO ACHIEVER" Boot Sequence Gate
         if self.boot_splash.is_active {
@@ -5500,6 +5827,12 @@ impl MindSetApp {
         {
             apps::today::view(&self.core, &self.profile, &self.capsules, palette)
         } else {
+            let visible_icons: &[shell::context_menu::DesktopIconEntry] =
+                if self.core.preferences.show_desktop_icons {
+                    &self.desktop_icons
+                } else {
+                    &[]
+                };
             shell::desktop::view(
                 &self.core,
                 &self.system,
@@ -5508,7 +5841,7 @@ impl MindSetApp {
                 &self.odyssey_map_state,
                 &self.search_query,
                 self.wallpaper_handle.as_ref(),
-                &self.desktop_icons,
+                visible_icons,
                 self.selected_desktop_icon.as_deref(),
                 palette,
                 self.tunnel_vision_active,
@@ -5577,6 +5910,25 @@ impl MindSetApp {
                             self.pending_destructive_action.as_ref(),
                             &self.youtube_study,
                             &self.mindstore_state,
+                            &self.calculator,
+                            &self.calendar,
+                            &self.text_editor,
+                            &self.terminal,
+                            (
+                                self.wm_interaction.screen_width,
+                                self.wm_interaction.screen_height,
+                            ),
+                            apps::preferences::FocusGuardUiState {
+                                master_enabled: self.fg_master_enabled,
+                                block_youtube: self.fg_block_youtube,
+                                block_social: self.fg_block_social,
+                                block_gaming: self.fg_block_gaming,
+                                block_ott: self.fg_block_ott,
+                                custom_blocked_input: &self.fg_custom_blocked_input,
+                                custom_blocked_domains: &self.fg_custom_blocked_domains,
+                                allowlist_input: &self.fg_allowlist_input,
+                                allowlist_domains: &self.fg_allowlist_domains,
+                            },
                         );
 
                         let positioned_win: Element<'_, Message> =
@@ -5724,22 +6076,35 @@ impl MindSetApp {
             left: 0.0,
         });
 
-        // 9. Cosmic Wallpaper Background Layer (Cached Handle or Procedural Fallback)
-        let bg_element: Element<'_, Message> = if let Some(handle) = &self.wallpaper_handle {
-            iced::widget::image(handle.clone())
+        // 9. Wallpaper Background Layer (Custom Image or Selected Preset Gradient Mesh)
+        let bg_element: Element<'_, Message> =
+            if self.core.preferences.wallpaper_preset == mindset_core::WallpaperPreset::Custom {
+                if let Some(handle) = &self.wallpaper_handle {
+                    iced::widget::image(handle.clone())
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .content_fit(iced::ContentFit::Cover)
+                        .into()
+                } else {
+                    iced::widget::canvas(shell::wallpaper::ProceduralCosmicWallpaper {
+                        cache: &self.wallpaper_canvas_cache,
+                        palette,
+                        preset: self.core.preferences.wallpaper_preset,
+                    })
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
+                }
+            } else {
+                iced::widget::canvas(shell::wallpaper::ProceduralCosmicWallpaper {
+                    cache: &self.wallpaper_canvas_cache,
+                    palette,
+                    preset: self.core.preferences.wallpaper_preset,
+                })
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .content_fit(iced::ContentFit::Cover)
                 .into()
-        } else {
-            iced::widget::canvas(shell::wallpaper::ProceduralCosmicWallpaper {
-                cache: &self.wallpaper_canvas_cache,
-                palette,
-            })
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-        };
+            };
 
         let mut root_stack = stack![bg_element, workspace]
             .width(Length::Fill)
@@ -5820,7 +6185,8 @@ impl MindSetApp {
             || self.lock_screen.lockout_seconds_remaining > 0
             || self.island_mode == shell::dynamic_island::IslandMode::MaindySpeaking;
         let live_sysinfo = self.core.wm.is_open(WindowId::SystemMonitor)
-            || self.core.wm.is_open(WindowId::Settings)
+            || (self.core.wm.is_open(WindowId::Settings)
+                && self.core.preferences.active_tab == mindset_core::PreferencesTab::HardwarePower)
             || matches!(
                 self.core.wm.active_overlay,
                 ActiveOverlay::ControlCenter | ActiveOverlay::SystemMenu
@@ -5866,7 +6232,9 @@ impl MindSetApp {
             );
         }
 
-        if self.any_spring_active() || self.smoke_frames_remaining.is_some_and(|r| r > 0) {
+        if self.core.preferences.smooth_animations
+            && (self.any_spring_active() || self.smoke_frames_remaining.is_some_and(|r| r > 0))
+        {
             subs.push(window::frames().map(Message::AnimationFrame));
         }
 

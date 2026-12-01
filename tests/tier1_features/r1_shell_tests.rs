@@ -91,6 +91,7 @@ fn test_f01_procedural_cosmic_fallback_geometry() {
     let procedural = ProceduralCosmicWallpaper {
         cache: &harness.app.wallpaper_canvas_cache,
         palette,
+        preset: mindset_core::WallpaperPreset::GradientSunset,
     };
     assert_eq!(procedural.palette.mode, ThemeMode::DarkSpace);
     assert!(procedural.palette.background.r < 0.15);
