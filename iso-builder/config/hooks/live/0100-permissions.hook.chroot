@@ -32,6 +32,7 @@ for bin_path in \
     /usr/local/bin/mindset-browser \
     /usr/local/bin/mindset-setup-ollama \
     /usr/local/bin/mindset-focus-guard \
+    /usr/local/bin/mindset-apply-update \
     /opt/mindset-os/bin/mindset-os; do
     if [ -e "$bin_path" ]; then
         chmod 0755 "$bin_path"

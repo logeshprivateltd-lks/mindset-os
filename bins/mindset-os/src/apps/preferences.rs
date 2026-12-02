@@ -31,6 +31,13 @@ pub struct FocusGuardUiState<'a> {
     pub allowlist_domains: &'a [String],
 }
 
+pub struct UpdateUiState<'a> {
+    pub manifest_url: &'a str,
+    pub available_update: Option<&'a mindset_net::updater::UpdateManifest>,
+    pub status_message: Option<&'a str>,
+    pub active_patch_version: Option<&'a str>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn view<'a>(
     core: &'a MindSetCoreState,
@@ -41,6 +48,7 @@ pub fn view<'a>(
     metrics: &'a SystemMetrics,
     screen_size: (f32, f32),
     focus_guard: FocusGuardUiState<'a>,
+    update_ui: UpdateUiState<'a>,
 ) -> Element<'a, Message> {
     let active_tab = core.preferences.active_tab;
 
@@ -135,7 +143,7 @@ pub fn view<'a>(
         PreferencesTab::MouseTouchpad => view_mouse_touchpad_tab(core, palette),
         PreferencesTab::LanguageRegion => view_language_region_tab(profile, palette),
         PreferencesTab::MaindyAiKeys => view_maindy_ai_keys_tab(profile, palette, ai_activity_log),
-        PreferencesTab::HardwarePower => view_hardware_power_tab(core, palette, metrics),
+        PreferencesTab::HardwarePower => view_hardware_power_tab(core, palette, metrics, update_ui),
     };
 
     let scrollable_content = scrollable(content_stack)
@@ -1496,7 +1504,92 @@ fn view_hardware_power_tab<'a>(
     core: &'a MindSetCoreState,
     palette: ThemePalette,
     metrics: &'a SystemMetrics,
+    update_ui: UpdateUiState<'a>,
 ) -> Element<'a, Message> {
+    let mut updates_col = column![
+        row![
+            text("🔄 Hot Update & Patch Engine")
+                .size(14)
+                .color(palette.text_primary),
+            h_space(),
+            text(
+                update_ui
+                    .active_patch_version
+                    .map(|v| format!("Active Patch: {v}"))
+                    .unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")))
+            )
+            .size(11)
+            .color(palette.accent),
+        ]
+        .align_y(Alignment::Center),
+        text_input("Update manifest URL...", update_ui.manifest_url)
+            .on_input(Message::UpdateUrlChanged)
+            .style(modern_text_input(palette))
+            .padding([6, 10])
+            .width(Length::Fill),
+        row![
+            button(
+                text("Check for Updates")
+                    .size(11)
+                    .color(palette.accent_text)
+            )
+            .on_press(Message::CheckForUpdates)
+            .style(primary_button(palette))
+            .padding([6, 12]),
+            button(text("Load Local Patch (.json / bin)").size(11))
+                .on_press(Message::LoadLocalPatchFile)
+                .style(secondary_button(palette))
+                .padding([6, 12]),
+            button(text("Rollback Previous").size(11))
+                .on_press(Message::RollbackPreviousVersion)
+                .style(secondary_button(palette))
+                .padding([6, 12]),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(8)
+    .padding(16);
+
+    if let Some(m) = update_ui.available_update {
+        updates_col = updates_col.push(
+            text(format!(
+                "Available: v{} ({}) • {}",
+                m.latest_version, m.channel, m.release_date
+            ))
+            .size(11)
+            .color(palette.success),
+        );
+        let apply_btn = match m.patch_type {
+            mindset_net::updater::PatchType::UiHotPatch => button(
+                text("⚡ Apply Zero-Restart UI Patch")
+                    .size(11)
+                    .color(palette.accent_text),
+            )
+            .on_press(Message::ApplyManifestUpdate)
+            .style(primary_button(palette))
+            .padding([6, 12]),
+            mindset_net::updater::PatchType::SystemBinaryPatch => button(
+                text("🚀 Apply 1-Second Atomic Update")
+                    .size(11)
+                    .color(palette.accent_text),
+            )
+            .on_press(Message::ApplyManifestUpdate)
+            .style(primary_button(palette))
+            .padding([6, 12]),
+        };
+        updates_col = updates_col.push(apply_btn);
+    }
+
+    if let Some(status) = update_ui.status_message {
+        updates_col = updates_col.push(text(status).size(11).color(palette.text_secondary));
+    }
+
+    let updates_card = container(updates_col)
+        .width(Length::Fill)
+        .max_width(720)
+        .style(move |_t| glass_card(palette));
+
     let about_card = container(
         column![
             text("💻 About MindSet OS")
@@ -1644,11 +1737,17 @@ fn view_hardware_power_tab<'a>(
     .max_width(720)
     .style(move |_t| glass_card(palette));
 
-    column![about_card, brightness_card, ai_card, power_card]
-        .spacing(16)
-        .align_x(Alignment::Center)
-        .width(Length::Fill)
-        .into()
+    column![
+        about_card,
+        updates_card,
+        brightness_card,
+        ai_card,
+        power_card
+    ]
+    .spacing(16)
+    .align_x(Alignment::Center)
+    .width(Length::Fill)
+    .into()
 }
 
 fn sidebar_button<'a>(

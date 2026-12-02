@@ -338,6 +338,15 @@ pub enum Message {
     },
     StartOllama,
     OllamaHealthChecked(mindset_intelligence::OllamaHealthState),
+    // Two-Tier Hot Update & Patch Engine
+    UpdateUrlChanged(String),
+    CheckForUpdates,
+    UpdateManifestFetched(Result<mindset_net::updater::UpdateManifest, String>),
+    ApplyManifestUpdate,
+    HotUiPatchApplied(Result<mindset_net::updater::UiPatchBundle, String>),
+    LoadLocalPatchFile,
+    RollbackPreviousVersion,
+    SystemUpdateCompleted(Result<mindset_net::updater::UpdateApplyOutcome, String>),
     RetryBossSession,
     TriggerExcuseRoast(String),
     AnswerExcuseFormula(usize),
@@ -724,6 +733,11 @@ pub struct MindSetApp {
     pub fg_allowlist_domains: Vec<String>,
     pub ollama_starting: bool,
     pub ollama_ready: bool,
+    // Hot Update & Patch Engine State
+    pub update_manifest_url: String,
+    pub available_update: Option<mindset_net::updater::UpdateManifest>,
+    pub update_status: Option<String>,
+    pub active_ui_patch_version: Option<String>,
 }
 
 impl Default for MindSetApp {
@@ -795,6 +809,25 @@ impl MindSetApp {
         let mut core = MindSetCoreState::new();
         if let Some(saved_prefs) = storage.load_system_preferences() {
             core.preferences = saved_prefs;
+        }
+        let mut active_ui_patch_version = None;
+        let mut extra_patch_domains = Vec::new();
+        if let Some(patch) = mindset_net::updater::load_active_ui_patch() {
+            active_ui_patch_version = Some(patch.version.clone());
+            if let Some(acc) = patch.accent_color.as_deref() {
+                core.preferences.accent_color = match acc.to_lowercase().as_str() {
+                    "purple" => mindset_core::AccentColor::Purple,
+                    "teal" => mindset_core::AccentColor::Teal,
+                    "green" => mindset_core::AccentColor::Green,
+                    "orange" => mindset_core::AccentColor::Orange,
+                    "rose" => mindset_core::AccentColor::Rose,
+                    _ => mindset_core::AccentColor::Blue,
+                };
+            }
+            if let Some(sc) = patch.ui_scale {
+                core.preferences.set_ui_scale(sc);
+            }
+            extra_patch_domains = patch.extra_blocked_domains;
         }
         if let Some(mut saved_plan) = storage.load_capsule_plan() {
             let healed =
@@ -1034,11 +1067,23 @@ impl MindSetApp {
             fg_block_gaming: true,
             fg_block_ott: true,
             fg_custom_blocked_input: String::new(),
-            fg_custom_blocked_domains: vec!["instagram.com".into(), "tiktok.com".into()],
+            fg_custom_blocked_domains: {
+                let mut domains = vec!["instagram.com".to_string(), "tiktok.com".to_string()];
+                for d in extra_patch_domains {
+                    if !domains.contains(&d) {
+                        domains.push(d);
+                    }
+                }
+                domains
+            },
             fg_allowlist_input: String::new(),
             fg_allowlist_domains: vec!["ncert.nic.in".into(), "arxiv.org".into()],
             ollama_starting: false,
             ollama_ready: false,
+            update_manifest_url: mindset_net::updater::resolve_update_url(None),
+            available_update: None,
+            update_status: None,
+            active_ui_patch_version,
         }
     }
 
@@ -3648,6 +3693,177 @@ impl MindSetApp {
                     self.system.ollama_status = system::OllamaStatus::Idle;
                 }
             },
+            Message::UpdateUrlChanged(url) => {
+                self.update_manifest_url = url;
+            }
+            Message::CheckForUpdates => {
+                let url = mindset_net::updater::resolve_update_url(Some(&self.update_manifest_url));
+                self.update_status = Some(format!("Checking {url}..."));
+                return Task::perform(
+                    async move { mindset_net::updater::fetch_manifest(&url).await },
+                    Message::UpdateManifestFetched,
+                );
+            }
+            Message::UpdateManifestFetched(res) => match res {
+                Ok(manifest) => {
+                    self.update_status = Some(format!(
+                        "Found v{} ({})",
+                        manifest.latest_version, manifest.release_date
+                    ));
+                    self.available_update = Some(manifest);
+                }
+                Err(e) => {
+                    self.update_status = Some(e);
+                }
+            },
+            Message::ApplyManifestUpdate => {
+                if let Some(manifest) = self.available_update.clone() {
+                    match manifest.patch_type {
+                        mindset_net::updater::PatchType::UiHotPatch => {
+                            if let Some(ui) = manifest.ui_patch {
+                                self.update_status =
+                                    Some("Downloading & verifying UI hot-patch...".to_string());
+                                return Task::perform(
+                                    async move {
+                                        mindset_net::updater::download_and_verify_ui_patch(
+                                            &ui.url, &ui.sha256,
+                                        )
+                                        .await
+                                    },
+                                    Message::HotUiPatchApplied,
+                                );
+                            }
+                            self.update_status =
+                                Some("Manifest missing ui_patch payload.".to_string());
+                        }
+                        mindset_net::updater::PatchType::SystemBinaryPatch => {
+                            #[cfg(target_os = "linux")]
+                            let asset = manifest.linux_binary;
+                            #[cfg(target_os = "windows")]
+                            let asset = manifest.windows_binary;
+                            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+                            let asset: Option<
+                                mindset_net::updater::BinaryAsset,
+                            > = None;
+
+                            if let Some(bin) = asset {
+                                self.update_status =
+                                    Some("Streaming & verifying binary update...".to_string());
+                                return Task::perform(
+                                    async move {
+                                        let dest = if cfg!(target_os = "linux") {
+                                            std::path::PathBuf::from("/tmp/mindset-os.new")
+                                        } else {
+                                            std::env::temp_dir().join("mindset-os.new.exe")
+                                        };
+                                        let staged =
+                                            mindset_net::updater::stream_download_with_progress(
+                                                &bin.url,
+                                                &dest,
+                                                &bin.sha256,
+                                                |_, _| {},
+                                            )
+                                            .await?;
+                                        mindset_net::updater::apply_system_binary_update(&staged)
+                                    },
+                                    Message::SystemUpdateCompleted,
+                                );
+                            }
+                            self.update_status =
+                                Some("No binary asset for this OS in manifest.".to_string());
+                        }
+                    }
+                }
+            }
+            Message::HotUiPatchApplied(res) => match res {
+                Ok(patch) => {
+                    self.active_ui_patch_version = Some(patch.version.clone());
+                    if let Some(acc) = patch.accent_color.as_deref() {
+                        self.core.preferences.accent_color = match acc.to_lowercase().as_str() {
+                            "purple" => mindset_core::AccentColor::Purple,
+                            "teal" => mindset_core::AccentColor::Teal,
+                            "green" => mindset_core::AccentColor::Green,
+                            "orange" => mindset_core::AccentColor::Orange,
+                            "rose" => mindset_core::AccentColor::Rose,
+                            _ => mindset_core::AccentColor::Blue,
+                        };
+                    }
+                    if let Some(r) = patch.corner_radius {
+                        self.core.preferences.corner_style = if r <= 6.0 {
+                            mindset_core::CornerStyle::Sharp
+                        } else if r >= 16.0 {
+                            mindset_core::CornerStyle::Pill
+                        } else {
+                            mindset_core::CornerStyle::Rounded
+                        };
+                    }
+                    if let Some(sc) = patch.ui_scale {
+                        self.core.preferences.set_ui_scale(sc);
+                    }
+                    for d in patch.extra_blocked_domains {
+                        if !self.fg_custom_blocked_domains.contains(&d) {
+                            self.fg_custom_blocked_domains.push(d);
+                        }
+                    }
+                    let _ = self.storage.save_system_preferences(&self.core.preferences);
+                    self.update_status = Some(format!(
+                        "Applied Zero-Restart UI Patch v{} live!",
+                        patch.version
+                    ));
+                    self.core.toast_queue.push(
+                        "UI Hot Patch Applied",
+                        format!(
+                            "Updated live to patch v{} with zero restart.",
+                            patch.version
+                        ),
+                        "⚡",
+                    );
+                }
+                Err(e) => {
+                    self.update_status = Some(e);
+                }
+            },
+            Message::LoadLocalPatchFile => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Patch (.json / binary)", &["json", "exe", "bin"])
+                    .pick_file()
+                {
+                    let is_json = path
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+                    if is_json {
+                        let res = mindset_net::updater::load_local_ui_patch(&path);
+                        return self.update(Message::HotUiPatchApplied(res));
+                    }
+                    return Task::perform(
+                        async move { mindset_net::updater::apply_system_binary_update(&path) },
+                        Message::SystemUpdateCompleted,
+                    );
+                }
+            }
+            Message::RollbackPreviousVersion => {
+                return Task::perform(
+                    async { mindset_net::updater::rollback_previous_version() },
+                    Message::SystemUpdateCompleted,
+                );
+            }
+            Message::SystemUpdateCompleted(res) => match res {
+                Ok(mindset_net::updater::UpdateApplyOutcome::HotReloadExitCode(code)) => {
+                    self.pending_profile_save = true;
+                    self.flush_persistent_state_sync();
+                    self.storage.checkpoint_wal();
+                    std::process::exit(code);
+                }
+                Ok(mindset_net::updater::UpdateApplyOutcome::ReplacedRestartRequired) => {
+                    self.update_status = Some(
+                        "Binary swapped via self-replace. Relaunch MindSet OS to complete."
+                            .to_string(),
+                    );
+                }
+                Err(e) => {
+                    self.update_status = Some(e);
+                }
+            },
             Message::RetryBossSession => {
                 self.core.start_verification_boss();
                 self.stage1_selections = vec![None, None, None];
@@ -5957,6 +6173,12 @@ impl MindSetApp {
                             },
                             self.ollama_starting,
                             self.ollama_ready,
+                            apps::preferences::UpdateUiState {
+                                manifest_url: &self.update_manifest_url,
+                                available_update: self.available_update.as_ref(),
+                                status_message: self.update_status.as_deref(),
+                                active_patch_version: self.active_ui_patch_version.as_deref(),
+                            },
                         );
 
                         let positioned_win: Element<'_, Message> =

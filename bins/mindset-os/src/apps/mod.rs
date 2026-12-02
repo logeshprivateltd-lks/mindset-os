@@ -106,6 +106,7 @@ pub fn render_window<'a>(
     focus_guard: preferences::FocusGuardUiState<'a>,
     ollama_starting: bool,
     ollama_ready: bool,
+    update_ui: preferences::UpdateUiState<'a>,
 ) -> Element<'a, Message> {
     let id = instance.id;
     let is_focused = core.wm.active_window() == Some(id);
@@ -297,6 +298,7 @@ pub fn render_window<'a>(
             metrics,
             screen_size,
             focus_guard,
+            update_ui,
         ),
         WindowId::SystemMonitor => system_monitor::view(metrics, palette),
         WindowId::FileVault => file_explorer::view(palette),

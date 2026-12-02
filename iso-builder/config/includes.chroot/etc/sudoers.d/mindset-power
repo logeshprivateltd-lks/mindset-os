@@ -1,2 +1,1 @@
-# Allow MindSet OS live user to run systemctl poweroff/reboot and rfkill unblock passwordlessly
-user ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/sbin/rfkill
+user ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/sbin/rfkill, /usr/local/bin/mindset-apply-update

@@ -187,6 +187,11 @@ while true; do
     "$APP_BIN" --maximized --skip-boot >> /tmp/mindset-os.log 2>&1 || EXIT_CODE=$?
 
     echo "[MindSet X11] Process exited with code=$EXIT_CODE at $(date)" >> /tmp/mindset-os.log
+    if [ "$EXIT_CODE" -eq 42 ]; then
+        echo "[MindSet X11] Hot-reload requested (exit 42); restarting immediately." >> /tmp/mindset-os.log
+        sleep 0.1
+        continue
+    fi
     CRASH_COUNT=$((CRASH_COUNT + 1))
 
     # Automatically fall back to crash-proof 2D tiny-skia framebuffer after non-zero exit failure

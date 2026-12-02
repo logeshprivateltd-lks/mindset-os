@@ -9,6 +9,7 @@ pub mod chromium_bridge;
 pub mod entertainment_shield;
 pub mod net_doctor;
 pub mod policy_guard;
+pub mod updater;
 pub mod youtube_guard;
 
 pub use adblock_scripts::{AdBlockFilter, AdBlockStats, DeclarativeRule, AD_TRACKER_DOMAINS};

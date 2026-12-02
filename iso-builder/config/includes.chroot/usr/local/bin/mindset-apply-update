@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+TARGET="/usr/local/bin/mindset-os"
+BACKUP="/usr/local/bin/mindset-os.bak"
+
+if [ "${1:-}" = "--rollback" ]; then
+    if [ ! -f "$BACKUP" ]; then
+        echo "No backup binary at $BACKUP" >&2
+        exit 1
+    fi
+    cp -f "$BACKUP" "$TARGET.tmp"
+    chmod 0755 "$TARGET.tmp"
+    mv -f "$TARGET.tmp" "$TARGET"
+    exit 0
+fi
+
+NEW_BIN="${1:-}"
+if [ -z "$NEW_BIN" ] || [ ! -f "$NEW_BIN" ]; then
+    echo "Usage: $0 <staged-binary-path> | --rollback" >&2
+    exit 1
+fi
+
+if [ -f "$TARGET" ]; then
+    cp -f "$TARGET" "$BACKUP"
+fi
+cp -f "$NEW_BIN" "$TARGET.tmp"
+chmod 0755 "$TARGET.tmp"
+mv -f "$TARGET.tmp" "$TARGET"
+rm -f "$NEW_BIN"

@@ -9,6 +9,11 @@
 use mindset_os::{LaunchOptions, MindSetApp};
 
 pub fn main() -> iced::Result {
+    if std::env::args().any(|a| a == "--version" || a == "-V") {
+        println!("mindset-os {}", env!("CARGO_PKG_VERSION"));
+        std::process::exit(0);
+    }
+
     let _ = env_logger::try_init();
     // Auto-detect VM / software renderer (MINDSET_RENDER_PROFILE, /sys/class/dmi/id/product_name
     // for VirtualBox/VMware/QEMU, LIBGL_ALWAYS_SOFTWARE, WGPU_ADAPTER_NAME) -> ICED_BACKEND=tiny-skia.
