@@ -189,7 +189,6 @@ while true; do
     echo "[MindSet X11] Process exited with code=$EXIT_CODE at $(date)" >> /tmp/mindset-os.log
     if [ "$EXIT_CODE" -eq 42 ]; then
         echo "[MindSet X11] Hot-reload requested (exit 42); restarting immediately." >> /tmp/mindset-os.log
-        sleep 0.1
         continue
     fi
     CRASH_COUNT=$((CRASH_COUNT + 1))

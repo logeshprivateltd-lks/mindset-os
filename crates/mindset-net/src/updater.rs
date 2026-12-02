@@ -315,7 +315,7 @@ pub fn apply_system_binary_update(staged_path: &Path) -> Result<UpdateApplyOutco
         }
 
         let apply_status = std::process::Command::new("sudo")
-            .args(["-n", "/usr/local/bin/mindset-apply-update"])
+            .args(["-n", "/usr/local/bin/mindset-apply-update", "apply"])
             .arg(staged_path)
             .status()
             .map_err(|e| format!("Failed to run mindset-apply-update: {e}"))?;
@@ -362,7 +362,7 @@ pub fn rollback_previous_version() -> Result<UpdateApplyOutcome, String> {
             return Err("No previous backup binary (/usr/local/bin/mindset-os.bak) found".into());
         }
         let status = std::process::Command::new("sudo")
-            .args(["-n", "/usr/local/bin/mindset-apply-update", "--rollback"])
+            .args(["-n", "/usr/local/bin/mindset-apply-update", "rollback"])
             .status()
             .map_err(|e| format!("Failed to invoke rollback helper: {e}"))?;
         if !status.success() {

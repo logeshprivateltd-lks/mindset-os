@@ -3,28 +3,58 @@ set -eu
 
 TARGET="/usr/local/bin/mindset-os"
 BACKUP="/usr/local/bin/mindset-os.bak"
+TMP_TARGET="/usr/local/bin/.mindset-os.tmp"
 
-if [ "${1:-}" = "--rollback" ]; then
-    if [ ! -f "$BACKUP" ]; then
-        echo "No backup binary at $BACKUP" >&2
-        exit 1
-    fi
-    cp -f "$BACKUP" "$TARGET.tmp"
-    chmod 0755 "$TARGET.tmp"
-    mv -f "$TARGET.tmp" "$TARGET"
-    exit 0
+SUBCMD="${1:-}"
+case "$SUBCMD" in
+    rollback|--rollback)
+        if [ ! -f "$BACKUP" ]; then
+            echo "ERROR: No backup binary at $BACKUP" >&2
+            exit 1
+        fi
+        cp -f "$BACKUP" "$TMP_TARGET"
+        chmod 0755 "$TMP_TARGET"
+        mv -f "$TMP_TARGET" "$TARGET"
+        exit 0
+        ;;
+    apply)
+        NEW_BIN="${2:-}"
+        ;;
+    *)
+        NEW_BIN="$SUBCMD"
+        ;;
+esac
+
+if [ -z "$NEW_BIN" ]; then
+    echo "Usage: $0 apply <staged-binary-path> | rollback" >&2
+    exit 1
 fi
 
-NEW_BIN="${1:-}"
-if [ -z "$NEW_BIN" ] || [ ! -f "$NEW_BIN" ]; then
-    echo "Usage: $0 <staged-binary-path> | --rollback" >&2
+case "$NEW_BIN" in
+    /tmp/*) ;;
+    *)
+        echo "ERROR: Staged binary must reside under /tmp/: $NEW_BIN" >&2
+        exit 1
+        ;;
+esac
+
+if [ ! -f "$NEW_BIN" ] || [ -L "$NEW_BIN" ]; then
+    echo "ERROR: Staged binary is missing or is a symlink: $NEW_BIN" >&2
+    exit 1
+fi
+
+chmod 0755 "$NEW_BIN"
+if ! "$NEW_BIN" --version >/dev/null 2>&1; then
+    echo "ERROR: Staged binary failed --version smoke test: $NEW_BIN" >&2
     exit 1
 fi
 
 if [ -f "$TARGET" ]; then
     cp -f "$TARGET" "$BACKUP"
+    chmod 0755 "$BACKUP"
 fi
-cp -f "$NEW_BIN" "$TARGET.tmp"
-chmod 0755 "$TARGET.tmp"
-mv -f "$TARGET.tmp" "$TARGET"
+
+cp -f "$NEW_BIN" "$TMP_TARGET"
+chmod 0755 "$TMP_TARGET"
+mv -f "$TMP_TARGET" "$TARGET"
 rm -f "$NEW_BIN"
