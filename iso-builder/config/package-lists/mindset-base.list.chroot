@@ -77,6 +77,9 @@ pipewire-alsa
 alsa-utils
 ca-certificates
 curl
+zstd
+libstdc++6
+libgomp1
 libsqlite3-0
 libssl3
 xdg-user-dirs

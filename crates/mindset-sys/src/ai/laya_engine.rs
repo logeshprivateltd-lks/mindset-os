@@ -12,8 +12,8 @@ use tokio::time::timeout;
 use tracing::info;
 
 pub const DEFAULT_OLLAMA_ENDPOINT: &str = "127.0.0.1:11434";
-pub const DEFAULT_KEEP_ALIVE: &str = "15m";
-pub const DEFAULT_CONTEXT_TOKENS: u32 = 4096;
+pub const DEFAULT_KEEP_ALIVE: &str = "10m";
+pub const DEFAULT_CONTEXT_TOKENS: u32 = 2048;
 
 // ---------------------------------------------------------------------------
 // 1. Data Transfer Objects (DTOs)

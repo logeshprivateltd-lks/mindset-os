@@ -104,6 +104,8 @@ pub fn render_window<'a>(
     terminal: &'a terminal::TerminalState,
     screen_size: (f32, f32),
     focus_guard: preferences::FocusGuardUiState<'a>,
+    ollama_starting: bool,
+    ollama_ready: bool,
 ) -> Element<'a, Message> {
     let id = instance.id;
     let is_focused = core.wm.active_window() == Some(id);
@@ -283,6 +285,8 @@ pub fn render_window<'a>(
             active_capsule_phase,
             capsule_hint_open,
             pending_destructive_action,
+            ollama_starting,
+            ollama_ready,
         }),
         WindowId::Settings => preferences::view(
             core,

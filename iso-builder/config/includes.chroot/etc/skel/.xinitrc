@@ -138,6 +138,17 @@ else
     export MINDSET_RENDER_PROFILE="native"
 fi
 
+export OLLAMA_HOST="127.0.0.1:11434"
+export OLLAMA_MODELS="/opt/mindset/ollama/models"
+export OLLAMA_NUM_PARALLEL="1"
+export OLLAMA_MAX_LOADED_MODELS="1"
+
+if [ -x /usr/local/bin/ollama ]; then
+    if ! curl -sf --max-time 1 "http://127.0.0.1:11434/api/tags" >/dev/null 2>&1; then
+        /usr/local/bin/ollama serve >/tmp/mindset-ollama.log 2>&1 &
+    fi
+fi
+
 # Locate MindSet OS desktop shell binary
 APP_BIN=""
 for candidate in /usr/local/bin/mindset-os /opt/mindset-os/bin/mindset-os /usr/local/bin/mindset-shell; do

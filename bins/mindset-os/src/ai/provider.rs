@@ -23,14 +23,6 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-static FAST_PROBE_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(2))
-        .timeout(Duration::from_secs(2))
-        .build()
-        .unwrap_or_default()
-});
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderStatus {
     pub online: bool,
@@ -259,36 +251,17 @@ impl HybridAiEngine {
         history: &[(String, String)],
         num_ctx: u32,
     ) -> bool {
-        // Fast 2-second pre-flight probe on 127.0.0.1:11434 to check liveness & loaded models
-        let probe_resp = match FAST_PROBE_CLIENT
-            .get("http://127.0.0.1:11434/api/tags")
-            .send()
-            .await
-        {
-            Ok(r) if r.status().is_success() => r,
-            _ => return false,
-        };
-        let tags_json: serde_json::Value = match probe_resp.json().await {
-            Ok(v) => v,
-            Err(_) => return false,
-        };
-        let loaded_models: Vec<String> = tags_json
-            .get("models")
-            .and_then(|m| m.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|item| item.get("name").and_then(|n| n.as_str()))
-                    .map(|s| s.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        if loaded_models.is_empty() {
-            return false;
-        }
-        let target_model = if loaded_models.iter().any(|m| m == model) {
-            model.to_string()
-        } else {
-            loaded_models[0].clone()
+        // Fast 2-second pre-flight probe on 127.0.0.1:11434, auto-spawning Ollama if installed
+        let target_model = match mindset_intelligence::probe_ollama_tags("127.0.0.1:11434").await {
+            Ok(models) => match mindset_intelligence::select_best_local_model(Some(model), &models)
+            {
+                Some(m) => m,
+                None => return false,
+            },
+            Err(_) => match mindset_intelligence::ensure_ollama_running(Some(model)).await {
+                mindset_intelligence::OllamaHealthState::Ready { model: m, .. } => m,
+                _ => return false,
+            },
         };
 
         let mut messages = Vec::new();
@@ -299,13 +272,14 @@ impl HybridAiEngine {
             messages.push(serde_json::json!({ "role": role, "content": content }));
         }
 
+        let safe_ctx = num_ctx.clamp(1024, 2048);
         let payload = serde_json::json!({
             "model": target_model,
             "messages": messages,
             "stream": true,
-            "keep_alive": "2m",
+            "keep_alive": "10m",
             "options": {
-                "num_ctx": num_ctx,
+                "num_ctx": safe_ctx,
                 "temperature": 0.7
             }
         });

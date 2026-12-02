@@ -12,18 +12,24 @@
 set -euo pipefail
 
 TORAM=0
+SKIP_MODEL=0
+MINDSET_OLLAMA_MODEL="${MINDSET_OLLAMA_MODEL:-qwen2.5:1.5b}"
 for arg in "$@"; do
     case "$arg" in
         --toram)
             TORAM=1
+            ;;
+        --skip-model)
+            SKIP_MODEL=1
             ;;
         -h|--help)
             cat << 'EOF'
 Usage: ./iso-builder/build-live-iso.sh [OPTIONS]
 
 Options:
-  --toram     Append 'toram' to --bootappend-live and verify ISO < 2.5 GB for RAM boot.
-  -h, --help  Show this help message.
+  --toram       Append 'toram' to --bootappend-live and verify ISO < 2.5 GB for RAM boot.
+  --skip-model  Bundle Ollama binary without pre-pulling the offline LLM model (fast UI test builds).
+  -h, --help    Show this help message.
 EOF
             exit 0
             ;;
@@ -169,6 +175,58 @@ if [ -d "$WORKSPACE_ROOT/packaging/debian/focus-guard" ]; then
 fi
 
 # ------------------------------------------------------------------------------
+# 2.5 Bundle Ollama Runtime & Pre-Pulled Offline LLM Model
+# ------------------------------------------------------------------------------
+OLLAMA_CACHE_DIR="$ISO_DIR/.cache"
+OLLAMA_TARBALL="$OLLAMA_CACHE_DIR/ollama-linux-amd64.tar.zst"
+OLLAMA_URL="https://github.com/ollama/ollama/releases/latest/download/ollama-linux-amd64.tar.zst"
+CHROOT_LOCAL_DIR="$ISO_DIR/config/includes.chroot/usr/local"
+OLLAMA_BIN="$CHROOT_LOCAL_DIR/bin/ollama"
+ISO_MODELS_DIR="$ISO_DIR/config/includes.chroot/opt/mindset/ollama/models"
+
+echo "==> [2.5/4] Bundling Ollama runtime into $CHROOT_LOCAL_DIR..."
+mkdir -p "$OLLAMA_CACHE_DIR" "$CHROOT_LOCAL_DIR" "$ISO_MODELS_DIR"
+if [ ! -f "$OLLAMA_TARBALL" ]; then
+    echo "    Downloading $OLLAMA_URL..."
+    curl -fL "$OLLAMA_URL" -o "$OLLAMA_TARBALL.tmp"
+    mv -f "$OLLAMA_TARBALL.tmp" "$OLLAMA_TARBALL"
+else
+    echo "    Using cached $OLLAMA_TARBALL"
+fi
+tar --zstd -xf "$OLLAMA_TARBALL" -C "$CHROOT_LOCAL_DIR"
+chmod 0755 "$OLLAMA_BIN"
+
+TEMP_OLLAMA_PID=""
+cleanup_temp_ollama() {
+    if [ -n "${TEMP_OLLAMA_PID:-}" ] && kill -0 "$TEMP_OLLAMA_PID" 2>/dev/null; then
+        kill "$TEMP_OLLAMA_PID" 2>/dev/null || true
+        wait "$TEMP_OLLAMA_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup_temp_ollama EXIT
+
+if [ "$SKIP_MODEL" -eq 0 ]; then
+    echo "    Pre-pulling offline model '$MINDSET_OLLAMA_MODEL' into $ISO_MODELS_DIR..."
+    OLLAMA_HOST="127.0.0.1:11435" OLLAMA_MODELS="$ISO_MODELS_DIR" "$OLLAMA_BIN" serve >/tmp/mindset-iso-ollama-pull.log 2>&1 &
+    TEMP_OLLAMA_PID=$!
+
+    i=0
+    while [ "$i" -lt 15 ]; do
+        if curl -sf --max-time 1 "http://127.0.0.1:11435/api/tags" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+
+    OLLAMA_HOST="127.0.0.1:11435" OLLAMA_MODELS="$ISO_MODELS_DIR" "$OLLAMA_BIN" pull "$MINDSET_OLLAMA_MODEL"
+    cleanup_temp_ollama
+    TEMP_OLLAMA_PID=""
+else
+    echo "    [--skip-model enabled] Skipping offline LLM model pre-pull."
+fi
+
+# ------------------------------------------------------------------------------
 # 3. Configure & Build Debian 13 (Trixie) Hybrid ISO
 # ------------------------------------------------------------------------------
 echo "==> [3/4] Configuring & building Debian 13 hybrid ISO in $ISO_DIR..."
@@ -211,13 +269,11 @@ ISO_HUMAN="$(ls -lh "$ISO_DIR/$ISO_FILE" | awk '{print $5}')"
 echo "========================================================================"
 echo "  SUCCESS: Built $ISO_DIR/$ISO_FILE"
 echo "  Size   : $ISO_HUMAN ($ISO_BYTES bytes)"
-if [ "$TORAM" -eq 1 ]; then
-    if [ "$ISO_BYTES" -lt "$TORAM_MAX_BYTES" ]; then
-        echo "  RAM Boot (--toram) : OK — under 2.5 GB limit for instant RAM-speed execution."
-    else
-        echo "  WARNING (--toram)  : ISO is >= 2.5 GB ($ISO_HUMAN); machines with <= 4 GB RAM may fail to copy-to-RAM!" >&2
-    fi
-elif [ "$ISO_BYTES" -lt "$TORAM_MAX_BYTES" ]; then
+if [ "$ISO_BYTES" -ge "$TORAM_MAX_BYTES" ]; then
+    echo "  WARNING : ISO is >= 2.5 GB ($ISO_HUMAN); skip '--toram' automatically on <= 4 GB RAM machines!" >&2
+elif [ "$TORAM" -eq 1 ]; then
+    echo "  RAM Boot (--toram) : OK — under 2.5 GB limit for instant RAM-speed execution."
+else
     echo "  Tip    : ISO is under 2.5 GB; re-run with '--toram' for instant RAM-speed boot!"
 fi
 echo "------------------------------------------------------------------------"

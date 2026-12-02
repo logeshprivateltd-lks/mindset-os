@@ -246,20 +246,9 @@ impl OllamaEngine {
 
     /// Spawn `ollama serve` if installed locally
     pub fn start_local_ollama() -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "/B", "ollama", "serve"])
-                .spawn()
-                .map_err(|e| format!("Failed to launch ollama serve: {}", e))?;
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            std::process::Command::new("nohup")
-                .args(["ollama", "serve"])
-                .spawn()
-                .map_err(|e| format!("Failed to launch ollama serve: {}", e))?;
-        }
-        Ok(())
+        let Some(bin) = mindset_intelligence::find_ollama_binary() else {
+            return Err("Ollama CLI binary not found".to_string());
+        };
+        mindset_intelligence::ollama::spawn_ollama_serve_detached(&bin)
     }
 }

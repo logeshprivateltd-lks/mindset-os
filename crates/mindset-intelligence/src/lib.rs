@@ -4,6 +4,7 @@
 
 pub mod agent_tools;
 pub mod goal_bridge;
+pub mod ollama;
 pub mod personalization;
 pub mod prompt_guard;
 pub mod rag_vault;
@@ -14,6 +15,10 @@ pub mod stream_bridge;
 pub use agent_tools::{
     action_description, agent_tools_system_prompt, extract_agent_action, requires_permission,
     AgentAction, SystemControlAction,
+};
+pub use ollama::{
+    ensure_ollama_running, find_ollama_binary, parse_ollama_tags_json, probe_ollama_tags,
+    select_best_local_model, OllamaHealthState,
 };
 pub use personalization::{
     DailyFatigueCheckin, FatigueLevel, LeitnerBox, LeitnerCard, PersonalizationEngine,

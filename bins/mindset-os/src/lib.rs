@@ -337,6 +337,7 @@ pub enum Message {
         weak_topic: String,
     },
     StartOllama,
+    OllamaHealthChecked(mindset_intelligence::OllamaHealthState),
     RetryBossSession,
     TriggerExcuseRoast(String),
     AnswerExcuseFormula(usize),
@@ -721,6 +722,8 @@ pub struct MindSetApp {
     pub fg_custom_blocked_domains: Vec<String>,
     pub fg_allowlist_input: String,
     pub fg_allowlist_domains: Vec<String>,
+    pub ollama_starting: bool,
+    pub ollama_ready: bool,
 }
 
 impl Default for MindSetApp {
@@ -1034,6 +1037,8 @@ impl MindSetApp {
             fg_custom_blocked_domains: vec!["instagram.com".into(), "tiktok.com".into()],
             fg_allowlist_input: String::new(),
             fg_allowlist_domains: vec!["ncert.nic.in".into(), "arxiv.org".into()],
+            ollama_starting: false,
+            ollama_ready: false,
         }
     }
 
@@ -1204,14 +1209,12 @@ impl MindSetApp {
             }
         }
 
-        // Asynchronously discover installed Ollama models on boot
+        // Asynchronously ensure Ollama is running & discover installed local models on boot
+        app.ollama_starting = true;
+        let preferred_model = app.active_model.clone();
         let discover_task = Task::perform(
-            async {
-                ai::OllamaEngine::list_models("127.0.0.1:11434")
-                    .await
-                    .unwrap_or_default()
-            },
-            Message::ModelsDiscovered,
+            async move { mindset_intelligence::ensure_ollama_running(Some(&preferred_model)).await },
+            Message::OllamaHealthChecked,
         );
         let network_task = Task::perform(
             async { mindset_sys::network::NetworkManager::get_status_async().await },
@@ -2168,6 +2171,16 @@ impl MindSetApp {
                 }
                 if id == WindowId::SystemMonitor {
                     return self.update(Message::SysinfoTick);
+                }
+                if id == WindowId::LayaAiChat && !self.ollama_ready && !self.ollama_starting {
+                    self.ollama_starting = true;
+                    let preferred = self.active_model.clone();
+                    return Task::perform(
+                        async move {
+                            mindset_intelligence::ensure_ollama_running(Some(&preferred)).await
+                        },
+                        Message::OllamaHealthChecked,
+                    );
                 }
             }
             Message::CloseWindow(id) => {
@@ -3607,21 +3620,34 @@ impl MindSetApp {
                 }
             }
             Message::StartOllama => {
-                let res = ai::OllamaEngine::start_local_ollama();
-                if res.is_ok() {
-                    self.core.toast_queue.push(
-                        "Launching Ollama",
-                        "Started 'ollama serve' in background.",
-                        "⚡",
-                    );
-                } else {
-                    self.core.toast_queue.push(
-                        "Ollama Launch Failed",
-                        "Could not launch 'ollama serve'. Ensure Ollama CLI is installed.",
-                        "⚠️",
-                    );
-                }
+                self.ollama_starting = true;
+                self.ollama_ready = false;
+                let preferred = self.active_model.clone();
+                return Task::perform(
+                    async move { mindset_intelligence::ensure_ollama_running(Some(&preferred)).await },
+                    Message::OllamaHealthChecked,
+                );
             }
+            Message::OllamaHealthChecked(health) => match health {
+                mindset_intelligence::OllamaHealthState::Ready {
+                    model,
+                    installed_models,
+                } => {
+                    self.ollama_starting = false;
+                    self.ollama_ready = true;
+                    self.active_model = model;
+                    self.installed_models = installed_models;
+                    self.system.ollama_status = system::OllamaStatus::Online;
+                }
+                mindset_intelligence::OllamaHealthState::Starting => {
+                    self.ollama_starting = true;
+                }
+                mindset_intelligence::OllamaHealthState::OfflineDemo => {
+                    self.ollama_starting = false;
+                    self.ollama_ready = false;
+                    self.system.ollama_status = system::OllamaStatus::Idle;
+                }
+            },
             Message::RetryBossSession => {
                 self.core.start_verification_boss();
                 self.stage1_selections = vec![None, None, None];
@@ -5929,6 +5955,8 @@ impl MindSetApp {
                                 allowlist_input: &self.fg_allowlist_input,
                                 allowlist_domains: &self.fg_allowlist_domains,
                             },
+                            self.ollama_starting,
+                            self.ollama_ready,
                         );
 
                         let positioned_win: Element<'_, Message> =

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+mkdir -p /opt/mindset/ollama/models
+if [ -f /usr/local/bin/ollama ]; then
+    chmod +x /usr/local/bin/ollama
+fi
+chown -R user:user /opt/mindset/ollama 2>/dev/null || true
+chmod -R a+rwX /opt/mindset/ollama
+systemctl enable mindset-ollama.service || true

@@ -95,6 +95,8 @@ pub struct MaindyStudioProps<'a> {
     pub active_capsule_phase: usize,
     pub capsule_hint_open: bool,
     pub pending_destructive_action: Option<&'a MaindyOsAction>,
+    pub ollama_starting: bool,
+    pub ollama_ready: bool,
 }
 
 pub fn view<'a>(p: MaindyStudioProps<'a>) -> Element<'a, Message> {
@@ -168,6 +170,41 @@ fn render_tutor_studio<'a>(p: &MaindyStudioProps<'a>, neu: &NeuPalette) -> Eleme
     .spacing(10)
     .align_y(Alignment::Center);
 
+    let (ai_status_label, ai_status_color) = if p.ollama_starting {
+        ("Starting Ollama...".to_string(), palette.warning)
+    } else if p.ollama_ready {
+        (
+            format!("Local AI Ready ({})", p.active_model),
+            palette.success,
+        )
+    } else {
+        ("Offline Demo Mode".to_string(), palette.text_muted)
+    };
+
+    let ai_status_badge = container(
+        row![
+            text("●").size(9).color(ai_status_color),
+            text(ai_status_label)
+                .size(TYPE_CAPTION)
+                .color(ai_status_color)
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center),
+    )
+    .padding([4, 8])
+    .style(move |_t| crate::theme::glass_card(palette));
+
+    let restart_ai_btn = button(
+        text("↻ Restart AI Engine")
+            .size(TYPE_CAPTION)
+            .color(palette.text_primary)
+            .wrapping(text::Wrapping::None),
+    )
+    .on_press(Message::StartOllama)
+    .style(secondary_button(palette))
+    .padding([5, 10]);
+
     let engine_btn = button(
         text(if p.engine_popover_open {
             "⚙ Engine ▴"
@@ -230,6 +267,8 @@ fn render_tutor_studio<'a>(p: &MaindyStudioProps<'a>, neu: &NeuPalette) -> Eleme
             rail_toggle_btn,
             title_block,
             h_space(),
+            ai_status_badge,
+            restart_ai_btn,
             engine_btn,
             theater_btn,
             drawer_btn,
